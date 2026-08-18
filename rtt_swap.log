@@ -1,0 +1,65 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+[VBUS] P407 high; USBHS camera power enabled
+
+===== 外接模块自检 =====
+[自检] MDIO (P414/P415，位翻转) 扫描 PHY 地址 0..31 …
+
+ RA USBX Host UVC Initialization Completed 
+
+ CPKHMI-RA8P1 USBX Host UVC: USB 2.0 HIGH-SPEED controller selected
+[自检] MDIO 上一个 PHY 都没有 —— 模块没供电（VCC 3.3V），或者 MDIO/MDC 没接到 P414/P415，或者没共地
+[自检] MDIO 正/反接对比扫描（不用动线就能判断是不是接反了）…
+[自检] 正接(MDIO=P414/MDC=P415) 和 反接(MDIO=P415/MDC=P414) 都扫不到 PHY。
+[自检] 排除了接反这一种；模块本身有电（P905 上有 50 MHz 参考时钟），
+[自检] 所以嫌疑集中在：MDIO/MDC 两根线没插牢，或者 PHY 被 RESET 拉住。
+[自检] IIC2 (P708 SDA / P709 SCL) 扫描 0x08..0x77 …
+[自检] IIC2 上一个器件都没有 —— 模块没供电（VCC5V + 3V3 两根都要接），或者 SDA/SCL 没接到 P708/P709，或者没共地
+===== 自检结束 =====
+
+DP83848 early GPIO-MDIO restart=0 ID=FFFF:FFFF BMSR=0000 RBR=0000
+NetX Ethernet command=19 status=0x0
+NetX Ethernet command=1 status=0x0
+NetX Ethernet command=2 status=0x0
+DP83848 active config: index=1 address=3
+DP83848 MDIO probe failed: select=0 err=5000 ID=FFFF:FFFF BMSR=0000 RBR=0000
+MR v1 up: 192.168.1.10/24 -> video:8005 audio:8016 ctrl:2233
+MR ctrl: 监听 udp/2233，每 5 秒发一次 PONG
+AUDIO init failed: 0x12
+
+ USB Camera Device is Connect 
+
+ra_usbx_host_uvc_camera_entry 212
+
+ Get usb camera configurations and Send to Video App 
+UVC descriptors: formats=2
+ fmt1 st=0 subtype=6 frames=7
+  frame1 st=0 1920x1080 def=333333 type=1 first=333333
+  frame2 st=0 1280x720 def=166666 type=1 first=166666
+  frame3 st=0 1280x1024 def=333333 type=1 first=333333
+  frame4 st=0 640x480 def=83263 type=1 first=83263
+  frame5 st=0 800x600 def=166666 type=1 first=166666
+  frame6 st=0 1024x768 def=333333 type=1 first=333333
+  frame7 st=0 320x240 def=82987 type=1 first=82987
+ fmt2 st=0 subtype=4 frames=7
+MR video sent=200 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=300 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=399 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+UVC-HS MJPEG: 387 KB/s, 99 fps, 320x240, last=4053 bytes, dropped=1
+MR video sent=499 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=599 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=698 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=798 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=897 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+UVC-HS MJPEG: 402 KB/s, 99 fps, 320x240, last=4324 bytes, dropped=1
+MR video sent=996 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+TOUCH: GT911 没有应答 0x14（屏幕没接？）
+UI: 触摸屏第 2 次启动失败 0x14，10 秒后重试（屏幕没接的话这行会一直出现，不影响音视频）
+MR video sent=1096 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=1195 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=1295 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=1395 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+UVC-HS MJPEG: 411 KB/s, 99 fps, 320x240, last=4116 bytes, dropped=1
+MR video sent=1494 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=1594 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1

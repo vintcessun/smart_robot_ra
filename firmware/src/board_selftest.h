@@ -5,5 +5,6 @@
 void board_selftest_run(void);
 void board_selftest_i2c(void);
 void board_selftest_mdio(void);
+void board_selftest_mdio_swap(void);
 
 #endif /* BOARD_SELFTEST_H */
