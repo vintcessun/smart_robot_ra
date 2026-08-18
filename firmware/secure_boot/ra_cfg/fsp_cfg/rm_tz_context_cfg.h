@@ -1,0 +1,7 @@
+#ifndef RM_TZ_CONTEXT_CFG_H_
+#define RM_TZ_CONTEXT_CFG_H_
+
+#define TZ_PROCESS_STACK_SLOTS (8U)
+#define TZ_PROCESS_STACK_SIZE  (256U)
+
+#endif /* RM_TZ_CONTEXT_CFG_H_ */

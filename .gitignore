@@ -1,0 +1,17 @@
+# e2 studio 构建产物（每台机器路径不同，不入库）
+firmware/Debug/
+firmware/Release/
+firmware/secure_boot/Debug/
+firmware/secure_boot/Release/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+server/data/
+server/dist/
+server/vision/weights/
+.env
+
+# 接线照片（大，留在工作区不入库）
+部分接线图/

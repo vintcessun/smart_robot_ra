@@ -1,0 +1,31 @@
+﻿Load: "C:\Users\LENOVO\Desktop\RA8P1\dp83848_camera_uvc\secure_boot\Debug\CPKHMI_RA8P1_DP83848_RMII_TZ_SECURE.hex" (Size=19291, CRC=4F8B17E1)
+Load: "C:\Users\LENOVO\Desktop\RA8P1\dp83848_camera_uvc\Debug\dp83848_camera_uvc.hex" (Size=346650, CRC=DC95BCB6)
+
+Connecting the tool (J-Link)
+      J-Link Firmware: J-Link OB-RA4M2 compiled May  6 2026 16:18:23
+Tool: J-Link (SEGGER J-Link (unknown))
+Interface: SWD
+
+Connecting the target device
+Speed: 1,500,000 Hz
+Connected to R7KA8P1KFLCAC
+
+Writing data to the target device
+  [Code MRAM 1]        02000000 - 02001A9F
+  [Code MRAM 2]        12008000 - 1202613F
+Verifying data on the target device
+  [Code MRAM 1]        02000000 - 02001A9F
+  [Code MRAM 2]        12008000 - 1202613F
+Writing data to the target device
+  [Config Area 1]      02C9F040 - 02C9F04F
+  [Config Area 2]      02C9F0C0 - 02C9F0CF
+  [Config Area 2]      02C9F120 - 02C9F12F
+Verifying data on the target device
+  [Config Area 1]      02C9F040 - 02C9F04F
+  [Config Area 2]      02C9F0C0 - 02C9F0CF
+  [Config Area 2]      02C9F120 - 02C9F12F
+
+
+Disconnecting the tool
+
+Operation successful
