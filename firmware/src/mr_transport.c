@@ -35,9 +35,15 @@ static UINT const g_mr_port[3] = {MR_PORT_VIDEO, MR_PORT_AUDIO, MR_PORT_CTRL};
 
 uint32_t mr_uptime_ms(void)
 {
-    /* tx_time_get() 是 tick 数，TX_TIMER_TICKS_PER_SECOND 通常是 100。
-     * 接受 u32 自然回绕：上位机只拿 ts_ms 做时间戳参考，不做绝对运算。 */
-    return (uint32_t) ((tx_time_get() * 1000UL) / TX_TIMER_TICKS_PER_SECOND);
+    /* 本工程 ra_cfg/fsp_cfg/azure/tx/tx_user.h 里 TX_TIMER_TICKS_PER_SECOND = 1000，
+     * 也就是 1 tick = 1 ms。
+     *
+     * 不要写成 (ticks * 1000) / TICKS —— 那个乘法在 u32 上 71 分钟就溢出了。
+     * 先整除再取余，任何 tick 率下都不溢出，u32 能撑到 49 天。 */
+    ULONG const ticks = tx_time_get();
+    uint32_t const seconds   = (uint32_t) (ticks / TX_TIMER_TICKS_PER_SECOND);
+    uint32_t const remainder = (uint32_t) (ticks % TX_TIMER_TICKS_PER_SECOND);
+    return (seconds * 1000U) + ((remainder * 1000U) / TX_TIMER_TICKS_PER_SECOND);
 }
 
 UINT mr_transport_init(void)

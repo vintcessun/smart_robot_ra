@@ -40,11 +40,8 @@
             <slot name="P301.CPU0" secure="true"/>
             <slot name="P302.CPU0" secure="true"/>
             <slot name="P303.CPU0" secure="true"/>
-            <slot name="P304.CPU0" secure="true"/>
-            <slot name="P305.CPU0" secure="true"/>
             <slot name="P306.CPU0" secure="true"/>
             <slot name="P307.CPU0" secure="true"/>
-            <slot name="P309.CPU0" secure="true"/>
             <slot name="P310.CPU0" secure="true"/>
         </peripheral>
         <peripheral name="PORT4.CPU0" group="PORT">
@@ -132,8 +129,6 @@
             <slot name="P905.CPU0" secure="true"/>
             <slot name="P906.CPU0" secure="true"/>
             <slot name="P907.CPU0" secure="true"/>
-            <slot name="P908.CPU0" secure="true"/>
-            <slot name="P909.CPU0" secure="true"/>
             <slot name="P910.CPU0" secure="true"/>
             <slot name="P911.CPU0" secure="true"/>
             <slot name="P912.CPU0" secure="true"/>

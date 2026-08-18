@@ -15,3 +15,6 @@ server/vision/weights/
 
 # 接线照片（大，留在工作区不入库）
 部分接线图/
+
+# e2 studio 无界面构建用的临时工作区
+.e2ws*/
