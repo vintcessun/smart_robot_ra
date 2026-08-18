@@ -1,10 +1,17 @@
-#if 0 /* Touch/LCD application is intentionally disabled in the standalone USB-HS UVC test. */
 #include "ra8p1_touch_port.h"
 #include "board_config.h"
+#include "tx_api.h"
 
-static volatile bool s_spi_done;
+/* 原工程是裸机 while(1)，等传输完成靠 5 us 量子的忙等自旋（见下面 wait_flag
+ * 的原注释）。搬进 ThreadX 之后那样写会以 UI 线程的优先级独占 CPU —— 一次全屏
+ * 填充 480*320*2 = 300 KB @8.93 MHz 要 275 ms，这 275 ms 里视频和音频全被饿死。
+ * 所以改成信号量：回调里 put，线程里 get，等待期间 CPU 让出去。
+ *
+ * SPI 和 I2C 各一个信号量，初值 0；只有 UI 线程一个消费者。 */
+static TX_SEMAPHORE s_spi_sem;
+static TX_SEMAPHORE s_i2c_sem;
+static bool s_sem_ready;
 static volatile bool s_spi_error;
-static volatile bool s_i2c_done;
 static volatile bool s_i2c_error;
 
 void lcd_spi_callback(spi_callback_args_t * p_args)
@@ -15,7 +22,7 @@ void lcd_spi_callback(spi_callback_args_t * p_args)
     }
 
     s_spi_error = (SPI_EVENT_TRANSFER_COMPLETE != p_args->event);
-    s_spi_done = true;
+    (void) tx_semaphore_put(&s_spi_sem);
 }
 
 void touch_i2c_callback(i2c_master_callback_args_t * p_args)
@@ -29,38 +36,56 @@ void touch_i2c_callback(i2c_master_callback_args_t * p_args)
         (I2C_MASTER_EVENT_RX_COMPLETE == p_args->event))
     {
         s_i2c_error = false;
-        s_i2c_done = true;
+        (void) tx_semaphore_put(&s_i2c_sem);
     }
     else if (I2C_MASTER_EVENT_ABORTED == p_args->event)
     {
         s_i2c_error = true;
-        s_i2c_done = true;
+        (void) tx_semaphore_put(&s_i2c_sem);
     }
 }
 
 void touch_port_delay_ms(uint32_t delay_ms)
 {
-    R_BSP_SoftwareDelay(delay_ms, BSP_DELAY_UNITS_MILLISECONDS);
+    /* LCD 复位序列里有 120 ms / 200 ms 的等待。裸机时代 R_BSP_SoftwareDelay
+     * 是对的，在 RTOS 里那就是白占 320 ms 的 CPU。tx_thread_sleep 的 tick
+     * 是 1 ms（tx_user.h 里 TX_TIMER_TICKS_PER_SECOND = 1000）。 */
+    if (0U == delay_ms)
+    {
+        return;
+    }
+    tx_thread_sleep((ULONG) delay_ms);
 }
 
-static fsp_err_t wait_flag(volatile bool * done, volatile bool * error, uint32_t timeout_ms)
+static fsp_err_t wait_sem(TX_SEMAPHORE * p_sem, volatile bool * error, uint32_t timeout_ms)
 {
-    while ((!*done) && (timeout_ms > 0U))
-    {
-        touch_port_delay_ms(1U);
-        timeout_ms--;
-    }
-
-    if (!*done)
+    /* 原注释保留作背景：8.93 MHz 的 SPI 和 390 kHz 的 I2C 上，一次传输通常
+     * 几十微秒就完了；裸机版用 1 ms 轮询量子会给每条 LCD 命令加至少 1 ms，
+     * 一笔 Bresenham 画线能累积出好几秒的延迟。所以那边改成了 5 us 自旋。
+     *
+     * 在 RTOS 里正确的做法不是把量子调小，是根本别自旋：等信号量，
+     * 中断一到立刻被唤醒，等待期间 CPU 归别人。 */
+    UINT const status = tx_semaphore_get(p_sem, (ULONG) timeout_ms);
+    if (TX_SUCCESS != status)
     {
         return FSP_ERR_TIMEOUT;
     }
-
     return *error ? FSP_ERR_ABORTED : FSP_SUCCESS;
 }
 
+
 fsp_err_t touch_port_init(void)
 {
+    if (!s_sem_ready)
+    {
+        if ((TX_SUCCESS != tx_semaphore_create(&s_spi_sem, (CHAR *) "lcd spi", 0U)) ||
+            (TX_SUCCESS != tx_semaphore_create(&s_i2c_sem, (CHAR *) "ctp i2c", 0U)))
+        {
+            return FSP_ERR_INTERNAL;
+        }
+        s_sem_ready = true;
+    }
+
     fsp_err_t err = LCD_SPI_INSTANCE.p_api->open(LCD_SPI_INSTANCE.p_ctrl, LCD_SPI_INSTANCE.p_cfg);
     if ((FSP_SUCCESS != err) && (FSP_ERR_ALREADY_OPEN != err))
     {
@@ -93,7 +118,7 @@ fsp_err_t touch_port_spi_write(uint8_t const * data, size_t length)
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
-    s_spi_done = false;
+    while (TX_SUCCESS == tx_semaphore_get(&s_spi_sem, TX_NO_WAIT)) { }
     s_spi_error = false;
     fsp_err_t err = touch_port_pin_write(PIN_LCD_CS, false);
     if (FSP_SUCCESS != err)
@@ -111,7 +136,7 @@ fsp_err_t touch_port_spi_write(uint8_t const * data, size_t length)
         return err;
     }
 
-    err = wait_flag(&s_spi_done, &s_spi_error, LCD_SPI_TIMEOUT_MS);
+    err = wait_sem(&s_spi_sem, &s_spi_error, LCD_SPI_TIMEOUT_MS);
     fsp_err_t cs_err = touch_port_pin_write(PIN_LCD_CS, true);
     return (FSP_SUCCESS == err) ? cs_err : err;
 }
@@ -130,7 +155,7 @@ fsp_err_t touch_port_i2c_write(uint8_t const * data, size_t length, bool restart
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
-    s_i2c_done = false;
+    while (TX_SUCCESS == tx_semaphore_get(&s_i2c_sem, TX_NO_WAIT)) { }
     s_i2c_error = false;
     fsp_err_t err = TOUCH_I2C_INSTANCE.p_api->write(TOUCH_I2C_INSTANCE.p_ctrl,
                                                     (uint8_t *) data,
@@ -141,7 +166,7 @@ fsp_err_t touch_port_i2c_write(uint8_t const * data, size_t length, bool restart
         return err;
     }
 
-    return wait_flag(&s_i2c_done, &s_i2c_error, TOUCH_I2C_TIMEOUT_MS);
+    return wait_sem(&s_i2c_sem, &s_i2c_error, TOUCH_I2C_TIMEOUT_MS);
 }
 
 fsp_err_t touch_port_i2c_read(uint8_t * data, size_t length, bool restart)
@@ -151,7 +176,7 @@ fsp_err_t touch_port_i2c_read(uint8_t * data, size_t length, bool restart)
         return FSP_ERR_INVALID_ARGUMENT;
     }
 
-    s_i2c_done = false;
+    while (TX_SUCCESS == tx_semaphore_get(&s_i2c_sem, TX_NO_WAIT)) { }
     s_i2c_error = false;
     fsp_err_t err = TOUCH_I2C_INSTANCE.p_api->read(TOUCH_I2C_INSTANCE.p_ctrl,
                                                    data,
@@ -162,7 +187,7 @@ fsp_err_t touch_port_i2c_read(uint8_t * data, size_t length, bool restart)
         return err;
     }
 
-    return wait_flag(&s_i2c_done, &s_i2c_error, TOUCH_I2C_TIMEOUT_MS);
+    return wait_sem(&s_i2c_sem, &s_i2c_error, TOUCH_I2C_TIMEOUT_MS);
 }
 
 fsp_err_t touch_port_pin_write(bsp_io_port_pin_t pin, bool high)
@@ -183,4 +208,3 @@ fsp_err_t touch_port_pin_input_pullup(bsp_io_port_pin_t pin)
                            pin,
                            IOPORT_CFG_PORT_DIRECTION_INPUT | IOPORT_CFG_PULLUP_ENABLE);
 }
-#endif

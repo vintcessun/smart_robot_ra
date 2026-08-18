@@ -7,6 +7,7 @@
 #include "mr_video.h"
 #include "mr_ctrl.h"
 #include "audio_service.h"
+#include "ui_thread_entry.h"
 
 
 extern TX_THREAD ra_usbx_host_uvc_camera;
@@ -76,6 +77,14 @@ void user_thread_entry(void)
     if (FSP_SUCCESS != err)
     {
         APP_PRINT("Audio service start failed: 0x%x\r\n", err);
+    }
+
+    /* 触摸屏：屏幕可能压根没接，所以它自己会重试、失败也不影响别人。
+     * 放在最后启动，让网络和音频先占住 CPU。 */
+    err = ui_thread_start();
+    if (FSP_SUCCESS != err)
+    {
+        APP_PRINT("UI thread start failed: 0x%x\r\n", err);
     }
 
     /* 这个线程本身变成视频发送主循环。NetX 自己有更高优先级的 IP 线程，

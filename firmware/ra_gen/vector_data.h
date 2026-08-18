@@ -6,7 +6,7 @@
         #endif
                 /* Number of interrupts allocated */
         #ifndef VECTOR_DATA_IRQ_COUNT
-        #define VECTOR_DATA_IRQ_COUNT    (17)
+        #define VECTOR_DATA_IRQ_COUNT    (24)
         #endif
         /* ISR prototypes */
         void usbfs_interrupt_handler(void);
@@ -26,6 +26,14 @@
         void iic_master_txi_isr(void);
         void iic_master_tei_isr(void);
         void iic_master_eri_isr(void);
+        /* --- 手工追加：触摸屏 --- */
+        void sci_b_i2c_txi_isr(void);
+        void sci_b_i2c_tei_isr(void);
+        void sci_b_spi_rxi_isr(void);
+        void sci_b_spi_txi_isr(void);
+        void sci_b_spi_tei_isr(void);
+        void sci_b_spi_eri_isr(void);
+        void gt911_irq_isr(void);
 
         /* Vector table allocations */
         #define VECTOR_NUMBER_USBFS_INT ((IRQn_Type) 0) /* USBFS INT (USBFS interrupt) */
@@ -63,8 +71,23 @@
         #define IIC2_TEI_IRQn          ((IRQn_Type) 15)
         #define VECTOR_NUMBER_IIC2_ERI ((IRQn_Type) 16) /* IIC2 ERI (Transfer error) */
         #define IIC2_ERI_IRQn          ((IRQn_Type) 16)
+        /* --- 手工追加：触摸屏 --- */
+        #define VECTOR_NUMBER_SCI1_TXI ((IRQn_Type) 17) /* SCI1 TXI (GT911 simple I2C) */
+        #define SCI1_TXI_IRQn          ((IRQn_Type) 17)
+        #define VECTOR_NUMBER_SCI1_TEI ((IRQn_Type) 18) /* SCI1 TEI */
+        #define SCI1_TEI_IRQn          ((IRQn_Type) 18)
+        #define VECTOR_NUMBER_SCI4_RXI ((IRQn_Type) 19) /* SCI4 RXI (ST7796 SPI) */
+        #define SCI4_RXI_IRQn          ((IRQn_Type) 19)
+        #define VECTOR_NUMBER_SCI4_TXI ((IRQn_Type) 20) /* SCI4 TXI */
+        #define SCI4_TXI_IRQn          ((IRQn_Type) 20)
+        #define VECTOR_NUMBER_SCI4_TEI ((IRQn_Type) 21) /* SCI4 TEI */
+        #define SCI4_TEI_IRQn          ((IRQn_Type) 21)
+        #define VECTOR_NUMBER_SCI4_ERI ((IRQn_Type) 22) /* SCI4 ERI */
+        #define SCI4_ERI_IRQn          ((IRQn_Type) 22)
+        #define VECTOR_NUMBER_ICU_IRQ11 ((IRQn_Type) 23) /* GT911 INT on P006 */
+        #define ICU_IRQ11_IRQn          ((IRQn_Type) 23)
         /* The number of entries required for the ICU vector table. */
-        #define BSP_ICU_VECTOR_NUM_ENTRIES (17)
+        #define BSP_ICU_VECTOR_NUM_ENTRIES (24)
 
         #ifdef __cplusplus
         }

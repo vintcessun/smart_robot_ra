@@ -2,6 +2,7 @@
 #define BOARD_CONFIG_H
 
 #include "hal_data.h"
+#include "touch_data.h"
 
 #define LCD_ORIENTATION                 (2)
 
@@ -21,8 +22,8 @@
 #define LCD_SPI_INSTANCE                g_sci_spi4
 #define TOUCH_I2C_INSTANCE              g_i2c1
 
-#define PIN_LCD_RST                     BSP_IO_PORT_04_PIN_10
-#define PIN_LCD_DC                      BSP_IO_PORT_04_PIN_09
+#define PIN_LCD_RST                     BSP_IO_PORT_05_PIN_11
+#define PIN_LCD_DC                      BSP_IO_PORT_04_PIN_02
 #define PIN_LCD_CS                      BSP_IO_PORT_05_PIN_15
 #if LCD_USE_BLK_PIN
  #define PIN_LCD_BLK                    BSP_IO_PORT_00_PIN_00

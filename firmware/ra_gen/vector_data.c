@@ -22,6 +22,14 @@
             [14] = iic_master_txi_isr, /* IIC2 TXI */
             [15] = iic_master_tei_isr, /* IIC2 TEI */
             [16] = iic_master_eri_isr, /* IIC2 ERI */
+            /* --- 手工追加：触摸屏（ST7796 SPI + GT911 I2C + IRQ11）--- */
+            [17] = sci_b_i2c_txi_isr, /* SCI1 TXI (GT911 simple I2C) */
+            [18] = sci_b_i2c_tei_isr, /* SCI1 TEI */
+            [19] = sci_b_spi_rxi_isr, /* SCI4 RXI (ST7796 SPI) */
+            [20] = sci_b_spi_txi_isr, /* SCI4 TXI */
+            [21] = sci_b_spi_tei_isr, /* SCI4 TEI */
+            [22] = sci_b_spi_eri_isr, /* SCI4 ERI */
+            [23] = gt911_irq_isr,     /* ICU IRQ11 (GT911 INT, P006) */
         };
         #if BSP_FEATURE_ICU_HAS_IELSR
         const bsp_interrupt_event_t g_interrupt_event_link_select[BSP_ICU_VECTOR_NUM_ENTRIES] =
@@ -44,6 +52,14 @@
             [14] = BSP_PRV_VECT_ENUM(EVENT_IIC2_TXI,GROUP14), /* IIC2 TXI */
             [15] = BSP_PRV_VECT_ENUM(EVENT_IIC2_TEI,GROUP15), /* IIC2 TEI */
             [16] = BSP_PRV_VECT_ENUM(EVENT_IIC2_ERI,GROUP16), /* IIC2 ERI */
+            /* --- 手工追加：触摸屏 --- */
+            [17] = BSP_PRV_VECT_ENUM(EVENT_SCI1_TXI,GROUP17), /* SCI1 TXI */
+            [18] = BSP_PRV_VECT_ENUM(EVENT_SCI1_TEI,GROUP18), /* SCI1 TEI */
+            [19] = BSP_PRV_VECT_ENUM(EVENT_SCI4_RXI,GROUP19), /* SCI4 RXI */
+            [20] = BSP_PRV_VECT_ENUM(EVENT_SCI4_TXI,GROUP20), /* SCI4 TXI */
+            [21] = BSP_PRV_VECT_ENUM(EVENT_SCI4_TEI,GROUP21), /* SCI4 TEI */
+            [22] = BSP_PRV_VECT_ENUM(EVENT_SCI4_ERI,GROUP22), /* SCI4 ERI */
+            [23] = BSP_PRV_VECT_ENUM(EVENT_ICU_IRQ11,GROUP23), /* ICU IRQ11 */
         };
         #endif
         #endif

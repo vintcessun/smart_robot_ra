@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "hal_data.h"
+#include "touch_data.h"
 
 fsp_err_t touch_port_init(void);
 void touch_port_delay_ms(uint32_t delay_ms);

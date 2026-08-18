@@ -1,4 +1,3 @@
-#if 0 /* Touch/LCD application is intentionally disabled in the standalone USB-HS UVC test. */
 #include "lcd_st7796.h"
 #include "board_config.h"
 #include "ra8p1_touch_port.h"
@@ -148,13 +147,17 @@ fsp_err_t lcd_fill_color(int x0, int y0, int x1, int y1, uint16_t color)
         s_line_buffer[i * 2U + 1U] = (uint8_t) color;
     }
 
+    /* Set one rectangular GRAM window. ST7796 keeps advancing its write
+     * cursor across rows, so repeating CASET/PASET/RAMWR for every line only
+     * adds command overhead and visible touch latency. */
+    FSP_ERROR_RETURN(FSP_SUCCESS == set_window((uint16_t) x0,
+                                                (uint16_t) y0,
+                                                (uint16_t) (x1 - 1),
+                                                (uint16_t) (y1 - 1)),
+                     FSP_ERR_ABORTED);
+
     for (int y = y0; y < y1; y++)
     {
-        FSP_ERROR_RETURN(FSP_SUCCESS == set_window((uint16_t) x0,
-                                                    (uint16_t) y,
-                                                    (uint16_t) (x1 - 1),
-                                                    (uint16_t) y),
-                         FSP_ERR_ABORTED);
         FSP_ERROR_RETURN(FSP_SUCCESS == write_data(s_line_buffer, width * 2U), FSP_ERR_ABORTED);
     }
 
@@ -176,4 +179,3 @@ fsp_err_t lcd_draw_pixel(int x, int y, uint16_t color)
                      FSP_ERR_ABORTED);
     return write_data(pixel, sizeof(pixel));
 }
-#endif

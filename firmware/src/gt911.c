@@ -1,5 +1,4 @@
 #include <string.h>
-#if 0 /* Touch/LCD application is intentionally disabled in the standalone USB-HS UVC test. */
 #include "gt911.h"
 #include "ra8p1_touch_port.h"
 
@@ -162,4 +161,3 @@ fsp_err_t gt911_read(gt911_data_t * output)
     uint8_t zero = 0U;
     return write_register(GT911_REG_STATUS, &zero, 1U);
 }
-#endif
