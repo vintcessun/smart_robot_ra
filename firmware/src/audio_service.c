@@ -35,6 +35,17 @@ static TX_SEMAPHORE s_mic_ready;
 static int16_t s_rx_audio[2][AUDIO_SAMPLES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
 static int16_t s_tx_audio[2][AUDIO_SAMPLES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
 
+/* 从播放环取一块单声道的中转缓冲。
+ *
+ * **必须是静态的，不能放在 ISR 的栈上。** bsp_cfg.h 里 BSP_CFG_STACK_MAIN_BYTES
+ * 只有 0x400 = 1024 字节，而 ThreadX 的 Cortex-M 端口让中断跑在 MSP 上
+ * （线程用 PSP）。一个 320 x int16 = 640 字节的局部数组会吃掉主栈的 62%，
+ * 再叠上 FSP 的 ISR 包装层就是随机的 HardFault。
+ *
+ * 只有音频 ISR 一个使用者，而且 SSI 的 TXI/RXI/INT 三个中断同优先级（IPL 4）
+ * 不会互相抢占，所以不需要保护。 */
+static int16_t  s_mono_scratch[AUDIO_FRAMES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
+
 static int16_t  s_mic_ring[MIC_RING_BLOCKS][AUDIO_FRAMES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
 static volatile uint32_t s_mic_head;   /* ISR 写 */
 static volatile uint32_t s_mic_tail;   /* 线程写 */
@@ -241,13 +252,12 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
         if (free_index >= 0)
         {
             s_tx_free = -1;
-            int16_t mono[AUDIO_FRAMES_PER_BLOCK];
-            spk_pop_block(mono);
+            spk_pop_block(s_mono_scratch);
             int16_t * const p_out = s_tx_audio[(uint32_t) free_index];
             for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
             {
-                p_out[2U * i]      = mono[i];
-                p_out[(2U * i) + 1U] = mono[i];
+                p_out[2U * i]        = s_mono_scratch[i];
+                p_out[(2U * i) + 1U] = s_mono_scratch[i];
             }
             s_tx_prepared = free_index;
         }

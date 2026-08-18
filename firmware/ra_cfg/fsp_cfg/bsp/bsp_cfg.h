@@ -28,7 +28,11 @@
              #define BSP_CFG_BOOT_IMAGE (1)
             #endif
             #define BSP_CFG_MCU_VCC_MV (3300)
-            #define BSP_CFG_STACK_MAIN_BYTES (0x400)
+            /* 主栈 = 所有中断共用的栈（ThreadX 的 Cortex-M 端口让线程跑 PSP、中断跑 MSP）。
+             * 原工程只有以太网和 USB 两组中断，0x400 够用；现在加了 SSIE0 的
+             * TXI/RXI/INT、IIC2 四条、SCI1/SCI4 六条和 IRQ11，翻一倍买个安心，
+             * 代价是 1 KB（片内 SRAM 还剩约 1 MB）。 */
+            #define BSP_CFG_STACK_MAIN_BYTES (0x800)
             #define BSP_CFG_HEAP_BYTES (0)
             #define BSP_CFG_PARAM_CHECKING_ENABLE (0)
             #define BSP_CFG_ASSERT (0)
