@@ -1,0 +1,35 @@
+[project]
+name = "robot-embodied-server"
+version = "0.1.0"
+description = "具身智能后端：机器人(min_server协议) + 局域网摄像头(1fps) → pipecat → Qwen3.5-Omni-Flash-Realtime，附 Web 日志/状态仪表盘"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "pipecat-ai>=0.0.60", # 流水线框架
+    "websockets>=12.0", # DashScope realtime WS
+    "aiohttp>=3.9", # Web 仪表盘
+    "numpy>=1.26,<2.1", # 下行重采样（<2.1 与 numba 兼容）
+    "soxr>=0.5.0,<1", # 成熟 libsoxr 流式重采样；不保留自研插值器
+    "opencv-python>=4.9", # 局域网摄像头取流 + JPEG 编码
+    "python-dotenv>=1.0", # 加载 .env
+    # 数字孪生读 mtw/config/robot.mtw.yaml（关节零位/方向的唯一事实来源）
+    "pyyaml>=6.0",
+    # pipecat 传递依赖 resampy→numba→llvmlite；强制现代版本（有 cp312 预编译 wheel），
+    # 否则解析器会退回 numba 0.53/llvmlite 0.36（只支持 <3.10，装不上）
+    "numba>=0.60.0",
+    "llvmlite>=0.43.0",
+    "aec-audio-processing>=1.0.1",
+]
+
+[project.scripts]
+robot-server = "robot_server.app:main"
+
+[tool.uv]
+package = true
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["robot_server"]

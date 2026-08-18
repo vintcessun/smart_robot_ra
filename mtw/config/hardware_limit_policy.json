@@ -1,0 +1,14 @@
+{
+  "schema": "mtw_hardware_limit_policy/v1",
+  "mode": "unrestricted_initial_collection",
+  "historical_limits_enabled": false,
+  "enabled_servo_ids": [],
+  "historical_source_preserved_read_only": "mujoco_proj/data/hardware/servo_mechanical_limits_20260813.json",
+  "notes": [
+    "初始 ID、正向、负向和详细信息采集不使用历史机械端点。",
+    "人工全行程采集只产生当前会话的新证据，不写舵机 EEPROM。",
+    "标定实机点动不使用任何位置窗口；目标由实时有符号 raw 位置加减点动步长得到。",
+    "首次单轴点动使用页面当前明确选择的舵机 ID 和方向，不要求存在历史映射或识别证据。",
+    "采集新量程后，实机点动自动使用当前关节本次采集的建议安全区，绝不使用历史端点。"
+  ]
+}

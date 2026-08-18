@@ -1,0 +1,158 @@
+# 双足机器人几何参数(集中化,带可信度标注)
+# confidence: verified | estimated_from_photo | placeholder | calibrated
+# 长度单位: m。所有 estimated/placeholder 项须后续用卡尺/电子秤实测校正。
+#
+# 运动学链(每条腿, 与实机一致):
+#   pelvis -> hip_roll(绕x) -> hip_pitch(绕y) -> knee_pitch(绕y) -> ankle_roll(绕x) -> foot
+# 注意: 底部关节是 ankle_ROLL(绕x, 侧向), 不是通用规范里的 ankle_pitch。
+#       依据: config/robot.calibrated.yaml 的 ID 映射 + 实机结构 + 已完成的方向标定 + 可走的步态。
+
+leg:
+  thigh_length:
+    value: 0.050
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.005
+    notes: hip_pitch 轴心 -> knee_pitch 轴心
+  shank_length:
+    value: 0.050
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.005
+    notes: knee_pitch 轴心 -> ankle_roll 轴心
+  hip_roll_to_hip_pitch:
+    value: 0.030
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.005
+    notes: hip_roll 轴心 -> hip_pitch 轴心(主要竖直距离)
+  ankle_axis_to_sole:
+    value: 0.035
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.005
+    notes: ankle_roll 轴心 -> 脚底接触面竖直距离
+  hip_separation:
+    value: 0.090
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.005
+    notes: 左右 hip_roll 轴心中心距离
+
+foot:
+  length_x:
+    value: 0.135
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.010
+    notes: 前后方向(机器人向前)。范围 0.125~0.140。旧模型误用 0.070, 明显偏小。
+  width_y:
+    value: 0.080
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.010
+    notes: 左右方向。范围 0.075~0.085。用户曾测踝相对脚"内2cm/外4cm"(总6cm), 与此冲突, 待卡尺定夺。
+  thickness_z:
+    value: 0.004
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.001
+    notes: 范围 0.003~0.005
+  ankle_forward_offset:
+    value: 0.0
+    unit: m
+    source: placeholder
+    confidence: placeholder
+    uncertainty: 0.010
+    notes: "踝轴相对脚板前后中心的偏置尚未测量, 允许 -0.010~+0.010, 默认 0"
+  ankle_lateral_offset_outward:
+    value: 0.010
+    unit: m
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.008
+    notes: "脚板中心相对踝轴向外偏移(用户观察: 外侧比内侧大 -> 脚中心偏外)"
+  collision_scale:
+    value: 0.97
+    unit: ratio
+    source: placeholder
+    confidence: placeholder
+    uncertainty: 0.03
+    notes: 碰撞 box 相对视觉尺寸的比例(0.95~1.0)
+
+mass:
+  servo_lx824:
+    value: 0.057
+    unit: kg
+    source: verified
+    confidence: verified
+    uncertainty: 0.0
+    notes: LX-824 官方规格, 每个舵机独立计一次, 禁止重复计重
+  foot_plate:
+    value: 0.100
+    unit: kg
+    source: placeholder
+    confidence: placeholder
+    uncertainty: 0.045
+    notes: 范围 0.060~0.150。13.5x8cm 金属脚板不轻, 必须拆下电子秤称重
+  pelvis_structure:
+    value: 0.040
+    unit: kg
+    source: placeholder
+    confidence: placeholder
+    uncertainty: 0.030
+    notes: 轻质连接板/亚克力结构, 待称重
+  battery:
+    value: 0.120
+    unit: kg
+    source: estimated_from_photo
+    confidence: estimated_from_photo
+    uncertainty: 0.040
+    notes: 挂在两腿中间的 3S LiPo(实测 ~11.3V=3S), ~1300-1500mAh, 待称重
+  bracket_each:
+    value: 0.015
+    unit: kg
+    source: placeholder
+    confidence: placeholder
+    uncertainty: 0.010
+    notes: 单个金属支架估计, 待称重
+
+# ── 上半身(躯干 + 头 + 双臂),仅 build_mjcf(upper=True) 的整机 15-DOF 模型使用 ──
+# 尺寸取自 robo.STEP 装配体解析(tools/extract_step_dims.py),单位 m,相对髋线/骨盆原点。
+# 站立系: z 向上, x 向前, y 向左。source=estimated_from_step(卡尺可再校)。
+# 质量: 舵机沿用 verified 的 0.057;结构件为 placeholder,待电子秤称重。
+upper:
+  torso:              # 躯干整体(胸前/胸后/肚/背/胸肩连接处 合为一个刚性盒)
+    width_y: 0.165    # STEP 胸板宽 ~168mm
+    depth_x: 0.095    # 前后(胸板 44mm + 电池仓);背/肚外壳更深但多为空腔
+    height_z: 0.175   # STEP 背 ~176mm(髋线->肩顶)
+    fwd_x: 0.010      # 躯干中心相对骨盆略前(胸前+31 / 胸后-13 -> 中 +9mm)
+    mass: 0.220       # placeholder: 躯干外壳+连接板, 待称重
+  head:
+    depth_x: 0.085
+    width_y: 0.090
+    height_z: 0.075   # STEP 头 72×107×98mm(取偏保守)
+    neck_up_z: 0.176  # 头(pan)关节高度 = 躯干顶
+    center_up_z: 0.211  # 头几何中心髋上高度(STEP 头 up~196 + 半高)
+    face_depth: 0.020   # 正面"覆面"薄板(好看用)
+    mass: 0.080       # placeholder: 头壳+覆面
+  shoulder:
+    half_span_y: 0.074  # STEP 左右肩连接处 side ±73mm
+    up_z: 0.145         # 肩关节髋上高度(近躯干顶)
+    fwd_x: 0.0
+  arm:                 # CAD 手臂为张开姿态, 站立系按自然下垂建; 连杆长取 STEP 段长
+    upper_len: 0.070   # 肩->肘
+    fore_len: 0.060    # 肘->腕
+    hand_len: 0.055    # 假手
+    link_r: 0.018      # 臂连杆视觉半径
+    upper_mass: 0.030  # placeholder: 上臂结构(含支架)
+    fore_mass: 0.025   # placeholder: 前臂结构
+    hand_mass: 0.035   # placeholder: 假手

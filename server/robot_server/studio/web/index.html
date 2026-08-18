@@ -1,0 +1,1436 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>机器人 Studio · 具身智能对外门户</title>
+<style>
+:root{
+  --bg:#070b16; --bg2:#0c1224; --panel:#111a33cc; --line:#22304f;
+  --txt:#e8eefc; --dim:#8fa0c4; --accent:#00e5ff; --accent2:#7c5cff;
+  --ok:#37e39b; --warn:#ffcc44; --danger:#ff5c72;
+  --say:#7c5cff; --led:#ff5cc0; --move:#00b3ff; --turn:#00d0a8; --wait:#8895b3;
+  --joint:#22c1b3; --face:#ff9f43;
+  --repeat:#ffab3d; --forever:#ff7a45; --if:#ffd54a;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{
+  background:
+    radial-gradient(1200px 600px at 80% -10%, #182a5533, transparent),
+    radial-gradient(900px 500px at -10% 10%, #3a1c6633, transparent),
+    var(--bg);
+  color:var(--txt); font:15px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent)}
+.app{display:flex; min-height:100vh}
+/* ── 侧边导航 ── */
+.side{width:230px; flex:0 0 230px; padding:22px 16px; border-right:1px solid var(--line);
+  background:linear-gradient(180deg,#0a1122,#070b16); position:sticky; top:0; height:100vh}
+.brand{display:flex; align-items:center; gap:11px; margin-bottom:26px}
+.brand .logo{width:40px;height:40px;border-radius:12px;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;font-size:22px;box-shadow:0 0 24px #00e5ff55}
+.brand b{font-size:16px;letter-spacing:.5px}
+.brand small{display:block;color:var(--dim);font-size:11px;font-weight:400}
+.nav{display:flex;flex-direction:column;gap:6px}
+.nav button{display:flex;align-items:center;gap:11px;width:100%;text-align:left;
+  background:transparent;border:1px solid transparent;color:var(--dim);
+  padding:11px 13px;border-radius:11px;cursor:pointer;font-size:14px;transition:.15s}
+.nav button .ic{font-size:18px;width:22px;text-align:center}
+.nav button:hover{background:#ffffff08;color:var(--txt)}
+.nav button.on{background:linear-gradient(90deg,#00e5ff1f,#7c5cff14);
+  border-color:#2f4a7a;color:#fff;box-shadow:inset 0 0 0 1px #00e5ff22}
+.side .port{margin-top:auto;font-size:11px;color:var(--dim);padding-top:18px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);
+  box-shadow:0 0 8px var(--ok);margin-right:6px;vertical-align:middle}
+/* ── 主区 ── */
+.main{flex:1;min-width:0;padding:26px 30px 60px}
+.page{display:none;animation:fade .35s ease}
+.page.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+h1.title{font-size:24px;margin:0 0 4px;letter-spacing:.4px}
+.sub{color:var(--dim);margin:0 0 22px}
+.grid{display:grid;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;
+  backdrop-filter:blur(8px)}
+.card h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--line);
+  color:var(--dim)}
+.badge.ok{color:var(--ok);border-color:#1c5a44;background:#0e2a20}
+.badge.off{color:var(--warn);border-color:#5a4a1c;background:#2a230e}
+button.btn{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#04121f;
+  font-weight:700;padding:11px 18px;border-radius:11px;cursor:pointer;font-size:14px;
+  box-shadow:0 6px 20px #00e5ff33;transition:.15s}
+button.btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+button.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:none}
+button.ghost{background:#ffffff0d;border:1px solid var(--line);color:var(--txt);
+  padding:10px 16px;border-radius:11px;cursor:pointer;font-size:14px}
+button.ghost:hover{background:#ffffff16}
+input,select,textarea{background:#0a1122;border:1px solid var(--line);color:var(--txt);
+  border-radius:10px;padding:10px 12px;font:inherit;outline:none;width:100%}
+input:focus,textarea:focus,select:focus{border-color:var(--accent)}
+/* 滑条：别用浏览器默认那条亮蓝，跟深色主题打架 */
+input[type=range]{background:transparent;border:0;padding:0;height:20px;accent-color:var(--accent)}
+input[type=range]:disabled{opacity:.45}
+label.fld{display:block;font-size:12px;color:var(--dim);margin:0 0 6px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.hero{display:grid;grid-template-columns:1.3fr 1fr;gap:18px}
+@media(max-width:900px){.hero{grid-template-columns:1fr}.side{display:none}}
+.hero .big{font-size:34px;font-weight:800;line-height:1.2;margin:6px 0 10px;
+  background:linear-gradient(90deg,#fff,#8fd8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.feat{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.feat .f{background:#0a1122;border:1px solid var(--line);border-radius:13px;padding:14px;cursor:pointer;transition:.15s}
+.feat .f:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 8px 24px #00e5ff1f}
+.feat .f .fi{font-size:22px}
+.feat .f b{display:block;margin:7px 0 3px}
+.feat .f span{color:var(--dim);font-size:12.5px}
+.cam{position:relative;border-radius:14px;overflow:hidden;background:#000;aspect-ratio:4/3;
+  border:1px solid var(--line);display:grid;place-items:center}
+.cam img{width:100%;height:100%;object-fit:contain}
+.cam .noimg{color:var(--dim);font-size:13px;text-align:center;padding:20px}
+.scan{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(#00e5ff00,#00e5ff22);height:30%;animation:scan 2.6s linear infinite;display:none}
+.cam.scanning .scan{display:block}
+@keyframes scan{0%{transform:translateY(-40%)}100%{transform:translateY(330%)}}
+/* ── 积木渲染（类 Scratch）── */
+.blocks{display:flex;flex-direction:column;gap:7px;min-height:60px}
+.blk{position:relative;border-radius:10px;padding:9px 13px;color:#06111d;font-weight:600;
+  font-size:13.5px;display:flex;align-items:center;gap:8px;box-shadow:0 2px 0 #0006;transition:.15s}
+.blk .em{font-size:15px}
+.blk.run{outline:3px solid #fff;outline-offset:2px;box-shadow:0 0 22px #fff9}
+.blk .x{margin-left:auto;background:#0003;border:0;color:#06111d;width:22px;height:22px;
+  border-radius:6px;cursor:pointer;font-weight:800}
+.blk.op-say{background:var(--say);color:#fff}
+.blk.op-led{background:var(--led);color:#fff}
+.blk.op-move{background:var(--move)}
+.blk.op-turn{background:var(--turn)}
+.blk.op-joint{background:var(--joint);color:#fff}
+.blk.op-face{background:var(--face);color:#fff}
+.blk.op-wait{background:var(--wait);color:#fff}
+.blk.op-repeat,.blk.op-forever{color:#111}
+.blk.op-repeat{background:var(--repeat)} .blk.op-forever{background:var(--forever);color:#fff}
+.blk.op-if_sees{background:var(--if);color:#111}
+.nest{margin:5px 0 5px 20px;padding-left:12px;border-left:3px dashed #ffffff2e;
+  display:flex;flex-direction:column;gap:7px}
+.empty{color:var(--dim);font-size:13px;padding:14px;text-align:center;border:1px dashed var(--line);border-radius:10px}
+.palette{display:flex;flex-wrap:wrap;gap:8px}
+.palette button{border:0;border-radius:9px;padding:8px 12px;font-weight:600;cursor:pointer;
+  font-size:13px;color:#06111d}
+.mic{width:78px;height:78px;border-radius:50%;border:0;cursor:pointer;font-size:30px;
+  background:radial-gradient(circle at 30% 30%,#00e5ff,#7c5cff);color:#04121f;
+  box-shadow:0 0 0 0 #00e5ff88;transition:.15s}
+.mic.rec{animation:pulse 1.1s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 #ff5c7288}70%{box-shadow:0 0 0 22px #ff5c7200}100%{box-shadow:0 0 0 0 #ff5c7200}}
+.log{background:#050912;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  font:12px/1.6 "Cascadia Code",Consolas,monospace;height:180px;overflow:auto;color:#a9c7ff}
+.log .l{white-space:pre-wrap}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.kv b{color:var(--dim);font-weight:500}
+.tag{display:inline-block;background:#00e5ff1a;border:1px solid #2b5f7a;color:#8fe6ff;
+  border-radius:20px;padding:3px 11px;font-size:12px;margin:3px 5px 0 0}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.metric{background:#0a1122;border:1px solid var(--line);border-radius:13px;padding:14px}
+.metric .v{font-size:26px;font-weight:800;letter-spacing:.5px}
+.metric .k{color:var(--dim);font-size:12px;margin-top:2px}
+.metric.up .v{color:var(--ok)} .metric.down .v{color:var(--accent)}
+.bar{height:12px;background:#0a1122;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.bar > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));
+  transition:width .3s}
+canvas{width:100%;height:200px;background:#050912;border:1px solid var(--line);border-radius:12px}
+.classbars{display:flex;flex-direction:column;gap:8px}
+.cbar{display:grid;grid-template-columns:80px 1fr 46px;gap:10px;align-items:center;font-size:13px}
+.cbar .t{height:9px;background:#0a1122;border-radius:20px;overflow:hidden}
+.cbar .t > i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--accent));width:0;transition:width .3s}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:50;
+  background:#0d1730;border:1px solid var(--accent);color:#dff;padding:11px 18px;border-radius:12px;
+  box-shadow:0 10px 30px #0009;opacity:0;transition:.25s}
+.toast.on{opacity:1}
+.muted{color:var(--dim);font-size:12.5px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:900px){.split,.feat{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}}
+/* 打印 = 家长要的那份纸质报告：只留「评价报告」页，翻成浅色 */
+@media print{
+  .side,.toast,.sub,#rpGen,#rpPrint,#rpExport,#rpReload,#rpList,#rpMsg{display:none!important}
+  .page{display:none!important} #p-report{display:block!important}
+  #p-report .card:has(#rpWindow){display:none!important}
+  body{background:#fff;color:#111}
+  .card{background:#fff;border:1px solid #ccc;backdrop-filter:none;break-inside:avoid}
+  .metric,.cbar .t{background:#f4f6fa;border-color:#ddd}
+  .metric .v,.big{color:#111;-webkit-text-fill-color:#111}
+  .muted,.kv b{color:#555} .tag{background:#eef;border-color:#99a;color:#334}
+  .main{padding:0} .split{gap:12px}
+}
+</style>
+
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">🤖</div>
+      <div><b>机器人 Studio</b><small>具身智能 · 对外门户 :8082</small></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-p="home" class="on"><span class="ic">🏠</span>概览</button>
+      <button data-p="guide"><span class="ic">📖</span>使用说明书</button>
+      <button data-p="vibe"><span class="ic">🎙️</span>语音编程</button>
+      <button data-p="blocks"><span class="ic">🧩</span>积木编程</button>
+      <button data-p="vision"><span class="ic">👁️</span>视觉认知</button>
+      <button data-p="deploy"><span class="ic">🧠</span>YOLO 部署</button>
+      <button data-p="track"><span class="ic">🎯</span>点选跟踪</button>
+      <button data-p="actions"><span class="ic">🤖</span>动作库</button>
+      <button data-p="pos"><span class="ic">🎬</span>动作编排</button>
+      <button data-p="keyframe"><span class="ic">🎞️</span>K 帧编排</button>
+      <button data-p="twin"><span class="ic">🧬</span>数字孪生</button>
+      <button data-p="finetune"><span class="ic">🎯</span>模型微调</button>
+      <button data-p="teach"><span class="ic">🧠</span>教学可视化</button>
+      <button data-p="report"><span class="ic">📊</span>评价报告</button>
+    </nav>
+    <div class="port"><span class="dot"></span>后端日志面 :8081（内部）</div>
+  </aside>
+
+  <main class="main">
+    <!-- ── 概览 ── -->
+    <section class="page on" id="p-home">
+      <h1 class="title">欢迎来到机器人 Studio ✨</h1>
+      <p class="sub">让小朋友用「说话」或「搭积木」给机器人编程，AI 帮忙把想法变成动作。</p>
+      <!-- 第一次来的人最需要的一样东西：一个明确的入口。放在最上面，先于所有功能。 -->
+      <div class="card f" data-go="guide" style="display:flex;align-items:center;gap:15px;
+           cursor:pointer;margin-bottom:18px;border-color:#2f4a7a;
+           background:linear-gradient(90deg,#00e5ff14,#7c5cff0e)">
+        <div style="font-size:28px;line-height:1">📖</div>
+        <div style="flex:1;min-width:0">
+          <b>第一次用？先看这份说明书</b>
+          <div class="muted" style="font-size:13px">十分钟跑通一遍 · 每一页是干什么的 ·
+            一堂课怎么上 · 名词表 · 出问题从哪儿查。不需要先懂机器人。</div>
+        </div>
+        <span class="badge">打开 →</span>
+      </div>
+      <div class="hero">
+        <div class="card">
+          <div class="big">说一句话，<br>机器人就动起来。</div>
+          <p class="muted">语音编程用 Qwen 听懂需求，积木编程用 DeepSeek 辅助改代码；
+            所有程序统一成本机中间码 <b>RobotIR</b>，解析和执行都在这台机器上完成。</p>
+          <div class="feat" style="margin-top:14px">
+            <div class="f" data-go="vibe"><div class="fi">🎙️</div><b>语音编程</b><span>捕捉音频，理解意图</span></div>
+            <div class="f" data-go="blocks"><div class="fi">🧩</div><b>积木编程</b><span>拖搭 + AI vibe 辅助</span></div>
+            <div class="f" data-go="vision"><div class="fi">👁️</div><b>视觉认知</b><span>认出面前对象身份</span></div>
+            <div class="f" data-go="deploy"><div class="fi">🧠</div><b>YOLO 部署</b><span>挑一个模型，点了才加载</span></div>
+            <div class="f" data-go="twin"><div class="fi">🧬</div><b>数字孪生</b><span>舵机实时驱动 MuJoCo</span></div>
+            <div class="f" data-go="track"><div class="fi">🎯</div><b>点选跟踪</b><span>点一下就框出来并跟着</span></div>
+            <div class="f" data-go="keyframe"><div class="fi">🎞️</div><b>K 帧编排</b><span>关键帧 + GPR 拟合平滑</span></div>
+            <div class="f" data-go="teach"><div class="fi">🧠</div><b>教学可视化</b><span>看见体内每一层在干什么</span></div>
+            <div class="f" data-go="report"><div class="fi">📊</div><b>评价报告</b><span>一键生成陪伴评价</span></div>
+            <div class="f" data-go="guide"><div class="fi">📖</div><b>使用说明书</b><span>看不懂就来这儿</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>📷 机器人视角 <span class="badge" id="camBadge">…</span></h3>
+          <div class="cam" id="homeCam"><div class="noimg">摄像头未就绪</div></div>
+          <div class="kv" style="margin-top:12px">
+            <b>视觉模型</b><span id="cfgVision">—</span>
+            <b>语音模型</b><span id="cfgVibe">—</span>
+            <b>AI 编程</b><span id="cfgAi">—</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 动作库 ── -->
+    <section class="page" id="p-actions">
+      <h1 class="title">🤖 动作库</h1>
+      <p class="sub">选一段预设动作(走路 / 招手 / 姿势…),点击即让机器人执行。动作来自 pos 工程序列库
+        (pos/data/sequences),AI 也能通过 play_sequence 触发同一套动作。</p>
+      <div class="card">
+        <div class="row" style="justify-content:space-between;align-items:flex-end">
+          <h3 style="margin:0">可选动作 <span class="badge" id="actState">…</span></h3>
+          <div class="row" style="width:auto;gap:10px;align-items:flex-end">
+            <div style="width:110px"><label class="fld">倍速 ×(时间缩放)</label>
+              <input id="actScale" type="number" value="1" step="0.5" min="0.1"
+                     title="与 pos --time-scale 同义: >1 更慢, <1 更快, 1=原速。服务端算好 dt 再下发。"></div>
+            <button class="ghost" id="actReload">↻ 刷新</button>
+          </div>
+        </div>
+        <div class="feat" id="actGrid" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
+          <div class="muted">加载中…</div>
+        </div>
+        <div class="muted" id="actMsg" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- ── 动作编排(pos) ── -->
+    <section class="page" id="p-pos">
+      <h1 class="title">🎬 动作编排</h1>
+      <p class="sub">给板子当前姿势拍「快照」存成关键姿态,挑几个姿态拼成动作序列(pos 的 Token JSON),
+        校验后转成网络包下发 ESP32-S3 执行。构建全部复用 pos(mtw)命令行的权威实现。
+        <span class="badge" id="posCtl">…</span></p>
+      <div class="split">
+        <!-- 快照 -->
+        <div class="card">
+          <h3>📸 姿态快照 <span class="badge">读板子</span></h3>
+          <div class="row">
+            <div style="flex:1;min-width:140px"><label class="fld">姿态名</label><input id="shotName" placeholder="如 stand15 / wave1"></div>
+            <div style="width:100px"><label class="fld">采样次数</label><input id="shotSamples" type="number" value="5"></div>
+          </div>
+          <label class="fld" style="margin-top:10px">备注(可选)</label>
+          <input id="shotNotes" placeholder="如 15舵机自然站立">
+          <div class="row" style="margin-top:12px">
+            <button class="btn" id="shotBtn">📸 截取当前姿态</button>
+            <label class="muted" style="width:auto"><input type="checkbox" id="shotOver" style="width:auto;vertical-align:middle"> 覆盖同名</label>
+          </div>
+          <div id="shotResult" style="margin-top:12px"></div>
+        </div>
+        <!-- 姿态库 -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h3 style="margin:0">🧍 姿态库 <span class="badge" id="poseCount">…</span></h3>
+            <button class="ghost" id="posReload">↻ 刷新</button>
+          </div>
+          <p class="muted" style="margin:8px 0">点姿态加入下方序列(可重复);「查看」看逐关节位置。</p>
+          <div id="poseList" style="display:flex;flex-wrap:wrap;gap:8px;max-height:240px;overflow:auto"></div>
+        </div>
+      </div>
+
+      <!-- 构建序列 -->
+      <div class="card" style="margin-top:18px">
+        <h3>🧱 拼动作序列 → 下发板子</h3>
+        <div class="row">
+          <div style="flex:1;min-width:150px"><label class="fld">序列名</label><input id="seqName" placeholder="如 wave / walk1"></div>
+          <div style="width:130px"><label class="fld">每段 dt(ms)</label><input id="seqDt" type="number" value="800"></div>
+          <label class="muted" style="width:auto;align-self:flex-end"><input type="checkbox" id="seqConst" style="width:auto;vertical-align:middle"> 恒速分配 dt</label>
+          <label class="muted" style="width:auto;align-self:flex-end"><input type="checkbox" id="seqOver" style="width:auto;vertical-align:middle"> 覆盖同名</label>
+        </div>
+        <label class="fld" style="margin-top:12px">序列(按顺序,点 × 删除)</label>
+        <div id="seqChips" class="row" style="min-height:44px;border:1px dashed var(--line);border-radius:10px;padding:10px;gap:8px"></div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn" id="seqBuild">🧱 构建序列 JSON</button>
+          <button class="ghost" id="seqValidate">✅ 校验</button>
+          <button class="btn" id="seqPlay" disabled style="background:linear-gradient(135deg,var(--ok),var(--move))">▶ 下发板子执行</button>
+          <button class="ghost" id="seqClear">🗑 清空</button>
+        </div>
+        <div id="seqMsg" class="muted" style="margin-top:12px"></div>
+        <div class="log" id="seqLog" style="margin-top:10px;display:none"></div>
+      </div>
+
+      <!-- CLI 透传 -->
+      <div class="card" style="margin-top:18px">
+        <h3>⌨️ pos CLI 透传 <span class="badge">高级</span></h3>
+        <p class="muted">直接运行 pos(mtw)任意子命令,等价 <code>uv run mtw …</code>;参数用空格分隔。
+          离线命令直接跑,涉及硬件的动作请用上面的「快照 / 下发」。</p>
+        <div class="row">
+          <input id="cliArgs" placeholder="如 pose show stand15 / recording list / doctor" style="flex:1">
+          <button class="btn" id="cliRun">运行</button>
+        </div>
+        <div class="log" id="cliLog" style="margin-top:12px;display:none"></div>
+      </div>
+    </section>
+
+    <!-- ── 语音编程 ── -->
+    <section class="page" id="p-vibe">
+      <h1 class="title">🎙️ 语音编程 (Vibe)</h1>
+      <p class="sub">按住麦克风说出你想让机器人做什么，Qwen 听懂后生成程序，另一步在本机把它变成动作。</p>
+      <div class="split">
+        <div class="card">
+          <h3>1 · 说出你的想法</h3>
+          <div class="row" style="justify-content:center;flex-direction:column;gap:12px">
+            <button class="mic" id="mic">🎤</button>
+            <div class="muted" id="micHint">点击开始说话（浏览器语音识别）</div>
+          </div>
+          <label class="fld" style="margin-top:14px">识别 / 输入的需求</label>
+          <textarea id="vibeText" rows="3" placeholder="例如：向前走半米，然后变成绿色的灯，转个圈"></textarea>
+          <div class="row" style="margin-top:12px">
+            <button class="btn" id="vibeGen">✨ 生成机器人程序</button>
+            <span class="muted" id="vibeEngine"></span>
+          </div>
+        </div>
+        <div class="card">
+          <h3>2 · 生成的程序 <span class="badge">RobotIR</span></h3>
+          <div class="blocks" id="vibeBlocks"><div class="empty">还没有程序</div></div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn" id="vibeRun" disabled>▶ 在机器人上运行</button>
+            <button class="ghost" id="vibeToBlocks" disabled>🧩 送到积木页编辑</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 使用说明书 ──
+         写给第一次见到这套东西的人（目标读者：高中生）。纯静态、不请求任何接口 ——
+         服务半死、断网的时候，这一页恰恰最该看得见。 -->
+    <section class="page" id="p-guide">
+      <iframe id="ifGuide" data-src="/guide" title="使用说明书"
+        style="width:100%;height:calc(100vh - 90px);border:1px solid var(--line);
+               border-radius:14px;background:#070b16"></iframe>
+    </section>
+
+    <!-- ── 积木编程 ──
+         换成 Blockly（自托管在 /vendor/blockly）。这一页只做一件事：把画布转成 RobotIR，
+         执行仍然全在本机（`studio/ir.py`）。分成独立页是因为它要整屏、要自己的快捷键，
+         塞在 tab 里会和外层的滚动/键盘打架。 -->
+    <section class="page" id="p-blocks">
+      <iframe id="ifBlocks" data-src="/blocks" title="积木编程"
+        style="width:100%;height:calc(100vh - 90px);border:1px solid var(--line);
+               border-radius:14px;background:#070b16"></iframe>
+    </section>
+
+    <!-- ── 视觉认知 ── -->
+    <section class="page" id="p-vision">
+      <h1 class="title">👁️ 视觉身份认知</h1>
+      <p class="sub">识别摄像头当前对着的对象「是谁 / 是什么」，用的是后端正在抓的同一份画面。</p>
+      <div class="split">
+        <div class="card">
+          <h3>📷 实时画面</h3>
+          <div class="cam" id="visCam"><div class="scan"></div><div class="noimg">摄像头未就绪</div></div>
+          <div class="row" style="margin-top:14px">
+            <button class="btn" id="idBtn">🔍 识别面前对象</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>🪪 身份卡</h3>
+          <div id="idCard"><div class="empty">点击「识别」查看结果</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 模型微调 ── -->
+    <section class="page" id="p-finetune">
+      <h1 class="title">🎯 模型微调 · YOLO 训练 <span class="badge" id="ftMode">…</span></h1>
+      <p class="sub">「点选跟踪」自动攒的样本直接就是这里的训练数据：够了就在本机 GPU 上
+        <b>真的训</b>，训完给出 best.pt 并在一张图上试跑；数据不够或没有 GPU 时退回模拟曲线，
+        <b>并且如实标出来</b>。</p>
+
+      <div class="card" style="margin-bottom:18px">
+        <h3>📦 数据集 <span class="badge" id="dsBadge">…</span>
+          <span style="flex:1"></span>
+          <button class="ghost" id="dsRefresh">↻ 刷新</button>
+          <button class="ghost" id="dsGoTrack">🎯 去点选跟踪攒样本</button></h3>
+        <div class="kv" id="dsKv"><b>状态</b><span>读取中…</span></div>
+      </div>
+
+      <div class="card" style="margin-bottom:18px">
+        <div class="row">
+          <div style="width:150px"><label class="fld">训练方式</label>
+            <select id="ftMd">
+              <option value="auto">自动（够就真训）</option>
+              <option value="real">只真训</option>
+              <option value="sim">只模拟</option></select></div>
+          <div style="flex:1;min-width:130px"><label class="fld">基础模型（本地权重）</label>
+            <select id="ftModel"><option>yolov8n</option></select></div>
+          <div style="width:100px"><label class="fld">Epochs</label><input id="ftEpochs" type="number" value="20"></div>
+          <div style="width:100px"><label class="fld">图像边长</label><input id="ftImgsz" type="number" value="320" step="32"></div>
+          <div style="width:90px"><label class="fld">Batch</label><input id="ftBatch" type="number" value="8"></div>
+          <div style="width:100px"><label class="fld">模拟速度 ×</label><input id="ftSpeed" type="number" value="2" step="0.5"></div>
+          <input id="ftData" type="hidden" value="240">
+          <div style="align-self:flex-end"><button class="btn" id="ftStart">🚀 开始训练</button>
+            <button class="ghost" id="ftStop">⏹ 停止</button></div>
+        </div>
+        <div class="row" style="margin-top:14px;gap:8px">
+          <span class="muted">Epoch</span>
+          <div class="bar" style="flex:1"><i id="ftBar"></i></div>
+          <span class="muted" id="ftEpochLbl">0 / 0</span>
+          <span class="muted" id="ftEta"></span>
+        </div>
+      </div>
+      <div class="metrics" style="margin-bottom:18px">
+        <div class="metric up"><div class="v" id="mMap">0.0%</div><div class="k">mAP@50</div></div>
+        <div class="metric up"><div class="v" id="mPrec">0.0%</div><div class="k">Precision</div></div>
+        <div class="metric up"><div class="v" id="mRec">0.0%</div><div class="k">Recall</div></div>
+        <div class="metric down"><div class="v" id="mLoss">—</div><div class="k">Total Loss</div></div>
+      </div>
+      <div class="split">
+        <div class="card"><h3>📉 Loss</h3><canvas id="cvLoss"></canvas></div>
+        <div class="card"><h3>📈 指标 (mAP / P / R)</h3><canvas id="cvMetric"></canvas></div>
+      </div>
+      <div class="split" style="margin-top:18px">
+        <div class="card"><h3>每类精度</h3><div class="classbars" id="ftClasses"><div class="muted">开始训练后显示</div></div></div>
+        <div class="card"><h3>训练日志</h3><div class="log" id="ftLog"></div></div>
+      </div>
+      <div class="card" id="ftResultCard" style="margin-top:18px;display:none">
+        <h3>🎁 训练结果 <span class="badge ok" id="ftResBadge">真实训练</span></h3>
+        <div class="kv" id="ftResult"></div>
+        <div class="muted" style="margin-top:10px">
+          权重就在上面那个路径，可以直接给 <code>DETECT_WEIGHTS</code> 用，或者拿
+          <code>ultralytics</code> 自己加载。「试跑」那一行是拿刚训好的权重在一张训练图上
+          真的预测了一次 —— 能框出来才算学到了东西。
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 数字识别 (detect) ── -->
+    <!-- ── YOLO 部署 ──
+         训练完的下一个问题是"能不能用"。这一页把能挑的权重列出来（内置的、以前训好的、
+         刚在「模型微调」页训出来的），**点了「加载」才真的把模型读进来** —— 服务器起来
+         的时候一行 torch 都不 import。 -->
+    <section class="page" id="p-deploy">
+      <h1 class="title">🧠 YOLO 部署 <span class="badge" id="dpBadge">…</span></h1>
+      <p class="sub">挑一个权重，点「加载」，它就开始在实时画面上框东西。
+        <b>不点不加载</b> —— 模型占显存、起步要几秒，没人看这一页的时候不该占着显卡。
+        刚在「模型微调」页训出来的会排在最上面。</p>
+
+      <div class="card" style="margin-bottom:18px">
+        <div class="row" style="align-items:flex-end">
+          <div style="flex:1;min-width:260px"><label class="fld">选一个权重</label>
+            <select id="dpPick"><option>读取中…</option></select></div>
+          <div style="width:110px"><label class="fld">置信度阈值</label>
+            <input id="dpConf" type="number" value="0.25" step="0.05" min="0.01" max="0.95"></div>
+          <div style="width:100px"><label class="fld">推理 fps</label>
+            <input id="dpFps" type="number" value="6" step="1" min="1" max="30"></div>
+          <button class="btn" id="dpLoad">📥 加载</button>
+          <button class="ghost" id="dpUnload">⏏ 卸载</button>
+          <button class="ghost" id="dpReload">↻ 刷新列表</button>
+        </div>
+        <div class="kv" id="dpMeta" style="margin-top:12px"><b>状态</b><span>还没加载任何模型</span></div>
+      </div>
+
+      <div class="split">
+        <div class="card">
+          <h3>实时画面 <span class="badge" id="dpLive">未加载</span></h3>
+          <div class="cam" id="dpCam"><div class="noimg">加载一个模型之后，这里就是它看到的东西</div></div>
+        </div>
+        <div class="card">
+          <h3>这一帧检到什么</h3>
+          <div class="metrics" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px">
+            <div class="metric"><div class="v" id="dpN">—</div><div class="k">框住几个</div></div>
+            <div class="metric"><div class="v" id="dpRate">—</div><div class="k">有框的比例</div></div>
+            <div class="metric"><div class="v" id="dpMs">—</div><div class="k">单帧耗时</div></div>
+          </div>
+          <div id="dpBoxes"><div class="empty">还没有结果</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 数字孪生 (MuJoCo) ── -->
+    <section class="page" id="p-twin">
+      <h1 class="title">🧬 数字孪生 · MuJoCo 实时同步</h1>
+      <p class="sub">板子把每个舵机的当前位置回传（<code>READALL</code> 文本协议），服务端按共享关节配置
+        换成 MuJoCo 关节角，模型实时摆出同一个姿势。<span class="badge" id="twState">…</span></p>
+      <div class="hero">
+        <div class="card">
+          <h3>🖥 模型视角 <span class="badge" id="twFps">—</span></h3>
+          <div class="cam" id="twCam" style="aspect-ratio:4/3;cursor:grab"><div class="noimg">渲染器启动中…</div></div>
+          <p class="muted" style="margin-top:8px">拖动画面转视角，滚轮缩放。渲染在服务端跑 MuJoCo 离屏管线，浏览器只收 MJPEG。</p>
+          <div class="row" style="margin-top:10px">
+            <button class="ghost" id="twReset">⟲ 复位视角</button>
+            <button class="ghost" id="twRestart">↻ 重启渲染器</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>姿态来源</h3>
+          <div class="row">
+            <select id="twSource" style="flex:1">
+              <option value="live">live · 跟随真板子舵机</option>
+              <option value="manual">manual · 手动拖滑条</option>
+              <option value="hold">hold · 冻结当前姿态</option>
+            </select>
+          </div>
+          <!-- 模型文件名很长，标签列给死宽度，否则 auto 列会被挤成一字一行 -->
+          <div class="kv" style="margin-top:12px;grid-template-columns:76px minmax(0,1fr)">
+            <b>模型</b><span id="twModel" style="word-break:break-all">—</span>
+            <b>舵机链路</b><span id="twServo">—</span>
+            <b>上次读取</b><span id="twRead">—</span>
+            <b>已渲染</b><span id="twFrames">—</span>
+          </div>
+          <div class="muted" id="twHint" style="margin-top:10px"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:18px">
+        <h3>17 路关节 <span class="badge" id="twCount">—</span></h3>
+        <p class="muted">raw 是舵机原始位置（0..1000，1 raw = 0.24°），角度按共享配置的零位和方向换算成 MuJoCo 关节角。
+          切到 manual 后滑条可直接摆姿势。</p>
+        <div id="twJoints" style="margin-top:12px"></div>
+      </div>
+    </section>
+
+    <!-- ── 点选跟踪 / K 帧编排 / 教学可视化 ──
+         这三页各自是一个独立页面（/track、/keyframe、/teach），这里用 iframe 嵌进来。
+         为什么不并进这个文件：它已经 1200 行了，而这三页每一页都带自己的 canvas/SVG
+         动画和状态机；分开之后每一页都能单独开、单独测，出问题也只影响那一页。 -->
+    <section class="page" id="p-track">
+      <iframe id="ifTrack" data-src="/track" title="点选跟踪"
+        style="width:100%;height:calc(100vh - 90px);border:1px solid var(--line);
+               border-radius:14px;background:#070b16"></iframe>
+    </section>
+    <section class="page" id="p-keyframe">
+      <iframe id="ifKeyframe" data-src="/keyframe" title="K 帧编排"
+        style="width:100%;height:calc(100vh - 90px);border:1px solid var(--line);
+               border-radius:14px;background:#070b16"></iframe>
+    </section>
+    <section class="page" id="p-teach">
+      <iframe id="ifTeach" data-src="/teach" title="教学可视化"
+        style="width:100%;height:calc(100vh - 90px);border:1px solid var(--line);
+               border-radius:14px;background:#060a14"></iframe>
+    </section>
+
+    <!-- ── 评价报告 ── -->
+    <section class="page" id="p-report">
+      <h1 class="title">📊 陪伴评价报告</h1>
+      <p class="sub">把这段时间真实发生的对话、编程、动作和识别记录汇总成一份可读的评价，给家长看。</p>
+      <div class="card" style="margin-bottom:18px">
+        <div class="row">
+          <div style="width:200px"><label class="fld">统计范围</label>
+            <select id="rpWindow">
+              <option value="">本次会话（从启动至今）</option>
+              <option value="10">最近 10 分钟</option>
+              <option value="30">最近 30 分钟</option>
+              <option value="60">最近 60 分钟</option>
+            </select></div>
+          <div style="flex:1;min-width:180px"><label class="fld">备注（可选，会写进报告）</label>
+            <input id="rpNote" placeholder="如：第一次用积木编程"></div>
+          <div style="align-self:flex-end" class="row">
+            <button class="btn" id="rpGen">✨ 生成报告</button>
+            <button class="ghost" id="rpPrint">🖨 打印 / 存 PDF</button>
+            <button class="ghost" id="rpExport">⬇ 导出 JSON</button>
+          </div>
+        </div>
+        <div class="muted" id="rpMsg" style="margin-top:10px"></div>
+      </div>
+      <div class="split">
+        <div class="card">
+          <h3>能力雷达 <span class="badge" id="rpEngine">—</span></h3>
+          <canvas id="rpRadar" style="height:280px"></canvas>
+          <div class="metrics" style="grid-template-columns:repeat(2,1fr);margin-top:12px">
+            <div class="metric up"><div class="v" id="rpOverall">—</div><div class="k">综合</div></div>
+            <div class="metric down"><div class="v" id="rpTurns">—</div><div class="k">对话轮次</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>总体评价</h3>
+          <div id="rpSummary"><div class="empty">还没有生成报告</div></div>
+          <div id="rpScores" class="classbars" style="margin-top:14px"></div>
+        </div>
+      </div>
+      <div class="split" style="margin-top:18px">
+        <div class="card"><h3>✨ 本次亮点</h3><div id="rpHigh"><div class="empty">—</div></div></div>
+        <div class="card"><h3>🌱 给家长的建议</h3><div id="rpSug"><div class="empty">—</div></div></div>
+      </div>
+      <div class="split" style="margin-top:18px">
+        <div class="card"><h3>客观指标</h3><div class="kv" id="rpMetrics"><span class="muted">—</span></div></div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between"><h3 style="margin:0">历史报告</h3>
+            <button class="ghost" id="rpReload">↻ 刷新</button></div>
+          <div id="rpList" style="margin-top:10px"><div class="muted">加载中…</div></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const toast=(m)=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2200);};
+const pct=x=>(x*100).toFixed(1)+'%';
+
+/* ── 路由 ──
+   进出页面各带一个钩子：数字识别页要靠"进入/离开"来切换送基模的画面，
+   数字孪生页要在离开时断开 MJPEG，别让没人看的流一直占着连接。 */
+const ENTER={}, LEAVE={};
+let curPage='home';
+function go(p){
+  if(p===curPage)return;
+  (LEAVE[curPage]||(()=>{}))();
+  curPage=p;
+  $$('.nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));
+  $$('.page').forEach(s=>s.classList.toggle('on',s.id==='p-'+p));
+  if(p==='actions')loadActions();
+  if(p==='pos')loadPos();
+  lazyFrame(p);
+  (ENTER[p]||(()=>{}))();
+}
+/* 三个 iframe 页第一次进去才加载 —— 它们各自带 WebSocket 和 MJPEG，
+   一进主页就全连上等于三条永远没人看的流。 */
+function lazyFrame(p){
+  const f=document.querySelector('#p-'+p+' iframe');
+  if(f&&!f.src&&f.dataset.src)f.src=f.dataset.src;
+}
+/* 子页面（点选跟踪）要求切到别的 tab 时会 postMessage 过来 */
+window.addEventListener('message',e=>{
+  if(!e.data||typeof e.data.go!=='string'||!document.getElementById('p-'+e.data.go))return;
+  go(e.data.go);
+  /* 「点选跟踪」按「去训练」时会把数据集一起递过来，先显示出来，
+     省得用户以为要自己填目录（后端也会自己去问，这里只是即时反馈）。 */
+  if(e.data.dataset&&e.data.go==='finetune')ftLog(
+    `📦 收到来自点选跟踪的数据集：${e.data.dataset.images} 张 · 类别「${e.data.dataset.label||'?'}」`);
+});
+window.addEventListener('pagehide',()=>{(LEAVE[curPage]||(()=>{}))();});
+
+/* ── 机器人换页：模型调 show_page 之后从这条 WS 推过来 ──
+   页面自己跳是会吓人的，所以一定同时把"为什么"显示出来（reason）。
+   断了就退避重连：这条通道断掉只是失去被机器人带着走的能力，页面照常能用，
+   所以重连要安静，不弹任何东西。 */
+let botWs=null, botWait=1000, botSeq=0;
+function botConnect(){
+  const proto=location.protocol==='https:'?'wss':'ws';
+  try{ botWs=new WebSocket(`${proto}://${location.host}/api/studio/ws`); }
+  catch(e){ setTimeout(botConnect,botWait); return; }
+  botWs.onopen=()=>{ botWait=1000; };
+  botWs.onmessage=e=>{
+    let m; try{ m=JSON.parse(e.data); }catch(_){ return; }
+    if(m.type!=='page'||!m.page) return;
+    /* 刷新之后服务端会补一条当前状态，seq 用来认出"这条已经执行过了" */
+    if(m.seq&&m.seq<=botSeq) return;
+    botSeq=m.seq||0;
+    botToast(m.reason);
+    go(m.page);
+  };
+  botWs.onclose=()=>{ botWs=null; setTimeout(botConnect,botWait); botWait=Math.min(botWait*2,15000); };
+  botWs.onerror=()=>{ try{botWs.close();}catch(_){} };
+}
+function botToast(reason){
+  let t=$('#botToast');
+  if(!t){
+    t=document.createElement('div'); t.id='botToast';
+    t.style.cssText='position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:99;'
+      +'background:#2b3550;color:#fff;padding:10px 18px;border-radius:999px;font-size:14px;'
+      +'box-shadow:0 6px 24px rgba(0,0,0,.28);transition:opacity .3s;pointer-events:none';
+    document.body.appendChild(t);
+  }
+  t.textContent='🤖 '+(reason||'带你看看这个');
+  t.style.opacity='1';
+  clearTimeout(botToast._timer);
+  botToast._timer=setTimeout(()=>{t.style.opacity='0';},3200);
+}
+botConnect();
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(b.dataset.p);});
+$$('.f[data-go]').forEach(f=>f.onclick=()=>go(f.dataset.go));
+
+/* ── 动作库:动态列出 pos 序列库并一键触发(复用 play_sequence) ── */
+async function loadActions(){
+  const grid=$('#actGrid'),st=$('#actState');
+  grid.innerHTML='<div class="muted">加载中…</div>';
+  try{
+    const r=await (await fetch('/api/sequences')).json();
+    const list=r.sequences||[];
+    /* 「有没有板子」按 MR 地址簿判(board_ready)，不是按老的 TCP 口(control_ready)——
+       这块固件没有那个口，按它判会在板子在线时也写着"仿真桩"。*/
+    const ready=r.board_ready??r.control_ready;
+    st.textContent=list.length+' 个';st.className='badge '+(ready?'ok':'off');
+    $('#actMsg').textContent=ready?'':'⚠ 机器人板不在线(没收到它的报到),点击为仿真桩,不会真动。';
+    grid.innerHTML='';
+    if(!list.length){grid.innerHTML='<div class="muted">动作库为空</div>';return;}
+    list.forEach(s=>{
+      const d=document.createElement('div');d.className='f';d.style.cursor='pointer';
+      d.innerHTML=`<div class="fi">🤖</div><b>${s.name}</b><span>${s.frames!=null?s.frames+' 帧':'姿态'}</span>`;
+      d.onclick=()=>playAction(s.name,d);
+      grid.appendChild(d);
+    });
+  }catch(e){grid.innerHTML='<div class="muted">加载失败</div>';}
+}
+async function playAction(name,el){
+  el.style.borderColor='var(--accent)';
+  const ts=parseFloat($('#actScale').value)||1;
+  $('#actMsg').textContent='执行中:'+name+(ts!==1?(' ×'+ts):'')+' …';
+  try{
+    const r=await (await fetch('/api/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,time_scale:ts})})).json();
+    const sc=(r.time_scale!=null&&r.time_scale!==1)?(' ×'+r.time_scale):'';
+    toast(r.ok?('▶ '+name+'('+(r.tokens||'?')+' 帧'+sc+')'):('失败:'+(r.error||'')));
+    $('#actMsg').textContent=r.ok?(r.board?('板子回应:'+r.board):(r.message||'已下发(仿真桩)')):('失败:'+(r.error||''));
+  }catch(e){toast('请求失败');$('#actMsg').textContent='请求失败';}
+  setTimeout(()=>{el.style.borderColor='';},600);
+}
+$('#actReload').onclick=loadActions;
+
+/* ── 动作编排(pos):快照 → 拼序列 → 下发板子 ── */
+let POSMETA={config:{joints:[]},poses:[],sequences:[],control_ready:false};
+let seqPoses=[];              // 已选姿态(有序,可重复)
+const angleOf=u=>(u*0.24).toFixed(1)+'°';
+function jointName(id){const j=(POSMETA.config.joints||[]).find(x=>x.servo_id===id);return j&&j.name?j.name:('#'+id);}
+async function loadPos(){
+  const ctl=$('#posCtl');ctl.textContent='加载中…';
+  try{
+    POSMETA=await (await fetch('/api/mtw/meta')).json();
+  }catch(e){ctl.textContent='加载失败';ctl.className='badge off';return;}
+  const posReady=POSMETA.board_ready??POSMETA.control_ready;
+  ctl.textContent=posReady?'● 已连板子':'○ 机器人板不在线(快照/下发为空转)';
+  ctl.className='badge '+(posReady?'ok':'off');
+  renderPoseList();renderSeqChips();
+}
+function renderPoseList(){
+  const box=$('#poseList');box.innerHTML='';
+  $('#poseCount').textContent=(POSMETA.poses||[]).length+' 个';
+  if(!(POSMETA.poses||[]).length){box.innerHTML='<div class="muted">还没有姿态,先在左边拍一张快照</div>';return;}
+  POSMETA.poses.forEach(n=>{
+    const chip=document.createElement('div');chip.className='tag';chip.style.cursor='pointer';chip.style.margin='0';
+    chip.innerHTML=`<span>${n}</span> <b style="color:#8fe6ff">＋</b> <b class="pv" style="color:#8fa0c4">👁</b>`;
+    chip.querySelector('span').onclick=chip.querySelector('b:not(.pv)').onclick=()=>{seqPoses.push(n);renderSeqChips();};
+    chip.querySelector('.pv').onclick=(ev)=>{ev.stopPropagation();showPose(n);};
+    box.appendChild(chip);
+  });
+}
+function renderSeqChips(){
+  const box=$('#seqChips');box.innerHTML='';
+  if(!seqPoses.length){box.innerHTML='<span class="muted">点上面的姿态加入(顺序即执行顺序)</span>';}
+  else seqPoses.forEach((n,i)=>{
+    const c=document.createElement('span');c.className='tag';c.style.margin='0';
+    c.innerHTML=`${i+1}. ${n} <b style="cursor:pointer;color:#ff9db0">×</b>`;
+    c.querySelector('b').onclick=()=>{seqPoses.splice(i,1);renderSeqChips();};
+    box.appendChild(c);
+  });
+  $('#seqPlay').disabled=true;  // 序列内容变了,需重新构建后才能下发
+}
+async function showPose(n){
+  const r=await (await fetch('/api/mtw/pose?name='+encodeURIComponent(n))).json();
+  if(!r.ok){toast(r.error||'读取失败');return;}
+  renderPoseTable($('#shotResult'),r.pose,'姿态 '+n);
+}
+function renderPoseTable(el,pose,title){
+  const ids=pose.servo_ids||[],ps=pose.positions||[];
+  let html=`<div class="muted" style="margin-bottom:6px">${title}</div>`;
+  html+='<div class="kv" style="grid-template-columns:auto auto auto auto;font-size:12.5px">';
+  html+='<b>关节</b><b>ID</b><b>位置</b><b>角度</b>';
+  ids.forEach((id,i)=>{html+=`<span>${jointName(id)}</span><span>${id}</span><span>${ps[i]}</span><span>${angleOf(ps[i])}</span>`;});
+  html+='</div>';
+  if(pose.voltage_mv)html+=`<div class="muted" style="margin-top:8px">电压 ${(pose.voltage_mv/1000).toFixed(2)}V</div>`;
+  el.innerHTML=html;
+}
+$('#shotBtn').onclick=async()=>{
+  const name=$('#shotName').value.trim();if(!name){toast('先起个姿态名');return;}
+  $('#shotBtn').disabled=true;$('#shotResult').innerHTML='<div class="muted">读取板子舵机中…</div>';
+  try{
+    const body={name,samples:+$('#shotSamples').value||5,notes:$('#shotNotes').value.trim(),overwrite:$('#shotOver').checked};
+    const r=await (await fetch('/api/mtw/screenshot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    if(!r.ok){$('#shotResult').innerHTML='<div class="muted">⚠ '+(r.error||'失败')+'</div>';toast(r.error||'快照失败');}
+    else{renderPoseTable($('#shotResult'),r.pose,'✅ 已存 '+r.name);toast('📸 已保存姿态 '+r.name);await loadPos();}
+  }catch(e){$('#shotResult').innerHTML='<div class="muted">请求失败</div>';}
+  $('#shotBtn').disabled=false;
+};
+$('#posReload').onclick=loadPos;
+$('#seqClear').onclick=()=>{seqPoses=[];renderSeqChips();$('#seqMsg').textContent='';$('#seqLog').style.display='none';};
+function seqLog(res){
+  const el=$('#seqLog');el.style.display='block';
+  el.textContent=(res.stdout||'')+(res.stderr?('\n'+res.stderr):'');
+}
+$('#seqBuild').onclick=async()=>{
+  const name=$('#seqName').value.trim();if(!name){toast('先起个序列名');return;}
+  if(!seqPoses.length){toast('至少加入一个姿态');return;}
+  $('#seqBuild').disabled=true;$('#seqMsg').textContent='构建中…';
+  try{
+    const body={name,poses:seqPoses,dt_ms:+$('#seqDt').value||800,
+      constant_speed:$('#seqConst').checked,overwrite:$('#seqOver').checked};
+    const r=await (await fetch('/api/mtw/sequence/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    seqLog(r);
+    if(r.ok){const n=(r.sequence&&r.sequence.tokens||[]).length;
+      $('#seqMsg').textContent=`✅ 已构建序列 ${name}(${n} 帧),可校验或下发板子。`;
+      $('#seqPlay').disabled=false;toast('🧱 序列已构建');await loadPos();}
+    else{$('#seqMsg').textContent='⚠ 构建失败(看日志),同名已存在可勾选覆盖。';}
+  }catch(e){$('#seqMsg').textContent='请求失败';}
+  $('#seqBuild').disabled=false;
+};
+$('#seqValidate').onclick=async()=>{
+  const name=$('#seqName').value.trim();if(!name){toast('先填序列名');return;}
+  $('#seqMsg').textContent='校验中…';
+  const r=await (await fetch('/api/mtw/sequence/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})).json();
+  seqLog(r);$('#seqMsg').textContent=r.ok?'✅ 校验通过':'⚠ 校验未通过(看日志)';
+};
+$('#seqPlay').onclick=async()=>{
+  const name=$('#seqName').value.trim();if(!name){toast('先填序列名');return;}
+  $('#seqPlay').disabled=true;$('#seqMsg').textContent='下发板子执行中…';
+  try{
+    const r=await (await fetch('/api/mtw/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})})).json();
+    if(r.ok){$('#seqMsg').textContent=`▶ 已下发 ${name}(${r.tokens} 帧)`+(r.board?(' · 板子:'+r.board):((r.board_ready??r.control_ready)?'':' · ⚠机器人板不在线,空转'));
+      toast('▶ 已下发板子');}
+    else $('#seqMsg').textContent='⚠ '+(r.error||'下发失败');
+  }catch(e){$('#seqMsg').textContent='请求失败';}
+  $('#seqPlay').disabled=false;
+};
+$('#cliRun').onclick=async()=>{
+  const raw=$('#cliArgs').value.trim();if(!raw){toast('输入 mtw 子命令');return;}
+  const args=raw.split(/\s+/);
+  $('#cliRun').disabled=true;
+  const el=$('#cliLog');el.style.display='block';el.textContent='运行中…';
+  try{
+    const r=await (await fetch('/api/mtw/cli',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({args})})).json();
+    el.textContent=`$ mtw ${args.join(' ')}  (exit ${r.code})\n\n`+(r.stdout||'')+(r.stderr?('\n'+r.stderr):'');
+  }catch(e){el.textContent='请求失败';}
+  $('#cliRun').disabled=false;
+};
+
+/* ── 积木渲染（vibe / blocks 共用）── */
+const OP={
+  say:{em:'💬',lbl:a=>`说：${a.text||''}`},
+  led:{em:'🌈',lbl:a=>`点亮 ${a.color||''}`},
+  move:{em:'🚗',lbl:a=>`${a.direction==='backward'?'后退':'前进'} ${a.distance_m??''}米`},
+  turn:{em:'↩️',lbl:a=>`${a.direction==='right'?'右转':'左转'} ${a.degrees??90}°`},
+  joint:{em:'🦾',lbl:a=>`关节 ${a.id??1} 转到 ${a.angle??120}°`},
+  face:{em:'😀',lbl:a=>`表情：${a.name||'happy'}`},
+  wait:{em:'⏱️',lbl:a=>`等待 ${a.seconds??1} 秒`},
+  repeat:{em:'🔁',lbl:a=>`重复 ${a.times??1} 次`},
+  forever:{em:'♾️',lbl:()=>`一直循环`},
+  if_sees:{em:'👁️',lbl:a=>`如果看到「${a.object||''}」`},
+};
+function renderIR(el,doc,{editable=false,onDel}={}){
+  el.innerHTML='';
+  const prog=(doc&&doc.program)||[];
+  if(!prog.length){el.innerHTML='<div class="empty">还没有程序</div>';return;}
+  // 递归渲染：控制结构的 body 缩进到 .nest 容器里
+  const walk=(list,parents,container)=>list.forEach((st,i)=>{
+    const meta=OP[st.op]||{em:'❓',lbl:()=>st.op};
+    const b=document.createElement('div');
+    b.className='blk op-'+st.op; b.dataset.k=parents.concat(i).join('.');
+    b.innerHTML=`<span class="em">${meta.em}</span><span>${meta.lbl(st)}</span>`;
+    if(editable&&parents.length===0){
+      const x=document.createElement('button');x.className='x';x.textContent='×';
+      x.onclick=()=>onDel&&onDel(i);b.appendChild(x);
+    }
+    container.appendChild(b);
+    if(st.body){const n=document.createElement('div');n.className='nest';container.appendChild(n);
+      walk(st.body,parents.concat(i,'body'),n);}
+  });
+  walk(prog,[],el);
+}
+
+/* ── 运行（WS 流式高亮）── */
+let runWS;
+function runIR(doc,rootEl){
+  if(!doc||!(doc.program||[]).length){toast('没有可运行的程序');return;}
+  const proto=location.protocol==='https:'?'wss':'ws';
+  runWS&&runWS.close();
+  runWS=new WebSocket(`${proto}://${location.host}/api/run/ws`);
+  let idx=0;
+  runWS.onopen=()=>runWS.send(JSON.stringify({ir:doc,speed:2}));
+  runWS.onmessage=ev=>{
+    const m=JSON.parse(ev.data);
+    if(m.type==='step'){
+      rootEl.querySelectorAll('.blk.run').forEach(b=>b.classList.remove('run'));
+      const blk=rootEl.querySelectorAll('.blk')[idx++];
+      if(blk){blk.classList.add('run');blk.scrollIntoView({block:'nearest'});}
+    }else if(m.type==='run_done'){
+      setTimeout(()=>rootEl.querySelectorAll('.blk.run').forEach(b=>b.classList.remove('run')),600);
+      toast(m.ok?`✅ 运行完成（${m.steps} 步）`:`⚠ ${m.error||'运行出错'}`);
+    }
+  };
+}
+
+/* ── 配置 + 摄像头 ── */
+let CFG={};
+async function loadCfg(){
+  try{CFG=await (await fetch('/api/config')).json();}catch(e){CFG={};}
+  $('#cfgVision').textContent=CFG.vision_model||'—';
+  $('#cfgVibe').textContent=CFG.vibe_model||'—';
+  $('#cfgAi').textContent=(CFG.ai_model||'—')+(CFG.ai_ready?'':'（未配 key，用本地兜底）');
+  const cb=$('#camBadge');
+  if(CFG.camera_enabled){cb.textContent='已启用';cb.className='badge ok';mountCam();}
+  else{cb.textContent='已禁用';cb.className='badge off';}
+}
+/* ── MJPEG 挂载：**先把 img 放进 DOM，再等画面** ──
+   原来是"等 onload 触发了才 appendChild"。MJPEG 的 onload 要等第一个完整分片到达，
+   而在板子还没开始推流的时候，那条连接是开着但一帧都不来的 —— onload 永远不触发，
+   img 永远进不了 DOM，而且 `mountCam()` 只在页面加载时跑一次、没有重试。
+   于是"先开网页、后接板子"这个再正常不过的顺序，页面上就永远停在「摄像头未就绪」，
+   哪怕 8081 上早就看到画面了（那边是先显示 img 再等帧，还带一个手动重试按钮）。
+
+   现在：立刻插进去、盖一层"等画面"的提示、超时和出错都自动重挂。 */
+function mjpegInto(sel, url, opts){
+  const box=$(sel); if(!box) return;
+  const o=opts||{};
+  if(box.querySelector('img')) return;              /* 已经挂着就别再开一条连接 */
+  let note=box.querySelector('.noimg');
+  if(!note){note=document.createElement('div');note.className='noimg';box.appendChild(note);}
+  note.textContent=o.waiting||'连接中…等画面';
+  const img=new Image();
+  img.style.width='100%';img.style.height='100%';img.style.objectFit='contain';
+  img.style.display='none';                          /* 先藏着，来帧了再显示 */
+  img.onload=()=>{ img.style.display=''; note.remove(); clearTimeout(box._mjpegTimer); };
+  img.onerror=()=>{
+    /* 只有**连接真的断了**才重挂，而且退避着来。不能定时重开：MJPEG 是长连接，
+       同源最多 6 条，重开太勤会把连接池占满，新开的那条永远排不上 —— 表现恰好也是
+       "一直没有画面"，比原来的问题更难查。 */
+    note.textContent=o.failed||'画面中断，正在重连…';
+    box.appendChild(note); img.remove();
+    const wait=Math.min((box._mjpegWait||2000)*2, 20000); box._mjpegWait=wait;
+    clearTimeout(box._mjpegTimer);
+    box._mjpegTimer=setTimeout(()=>mjpegInto(sel,url,o), wait);
+  };
+  /* 一直没帧不用重开：`_mjpeg` 那条连接是**开着等**的，帧一来就会写过来
+     （见 studio/server.py）。所以这里只换一句提示，别去动连接。 */
+  clearTimeout(box._mjpegTimer);
+  box._mjpegTimer=setTimeout(()=>{ if(img.style.display==='none')
+    note.textContent=o.idle||'还没有画面 —— 板子在推流吗？（画面一来就会自己显示）'; }, 5000);
+  box.appendChild(img);
+  img.src=url+(url.includes('?')?'&':'?')+'_='+Date.now();
+}
+function unmountMjpeg(sel){
+  const box=$(sel); if(!box) return;
+  clearTimeout(box._mjpegTimer); box._mjpegWait=0;
+  /* 先 src='' 再 remove：光 remove 不一定会让 Chrome 立刻断开那条长连接 */
+  const i=box.querySelector('img'); if(i){i.src='';i.remove();}
+}
+function mountCam(){
+  mjpegInto('#homeCam','/stream.mjpg',{idle:'还没有画面 —— A/V 板在推流吗？（会一直重试）'});
+  mjpegInto('#visCam','/stream.mjpg',{idle:'还没有画面 —— A/V 板在推流吗？（会一直重试）'});
+}
+
+/* ── 语音编程 ── */
+let vibeIR=null;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec;
+$('#mic').onclick=()=>{
+  if(!SR){toast('此浏览器不支持语音识别，请直接打字');$('#vibeText').focus();return;}
+  if(rec){rec.stop();rec=null;$('#mic').classList.remove('rec');$('#micHint').textContent='点击开始说话';return;}
+  rec=new SR();rec.lang='zh-CN';rec.interimResults=true;rec.continuous=true;
+  $('#mic').classList.add('rec');$('#micHint').textContent='正在聆听…（再点一次停止）';
+  let fin='';
+  rec.onresult=e=>{let itm='';for(let i=e.resultIndex;i<e.results.length;i++){
+    const r=e.results[i];if(r.isFinal)fin+=r[0].transcript;else itm+=r[0].transcript;}
+    $('#vibeText').value=fin+itm;};
+  rec.onerror=()=>{$('#micHint').textContent='识别出错，可直接打字';};
+  rec.onend=()=>{$('#mic').classList.remove('rec');};
+  rec.start();
+};
+$('#vibeGen').onclick=async()=>{
+  const text=$('#vibeText').value.trim();if(!text){toast('先说点什么吧');return;}
+  $('#vibeGen').disabled=true;$('#vibeEngine').textContent='生成中…';
+  try{
+    const r=await (await fetch('/api/vibe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})})).json();
+    vibeIR=r.ir;renderIR($('#vibeBlocks'),vibeIR);
+    $('#vibeRun').disabled=$('#vibeToBlocks').disabled=false;
+    $('#vibeEngine').textContent=engineLabel(r);
+  }catch(e){toast('生成失败');}
+  $('#vibeGen').disabled=false;
+};
+$('#vibeRun').onclick=()=>runIR(vibeIR,$('#vibeBlocks'));
+/* 语音编程生成的程序送到积木页接着改 —— 传的是 RobotIR，那边会把它摆成积木。
+   iframe 可能还没加载，所以先 go()（触发懒加载），等它 ready 了再递。 */
+$('#vibeToBlocks').onclick=()=>{
+  if(!vibeIR)return;
+  pendingIR=JSON.parse(JSON.stringify(vibeIR));
+  go('blocks');
+  const f=$('#ifBlocks');
+  const send=()=>{ if(pendingIR&&f.contentWindow){
+    f.contentWindow.postMessage({loadIR:pendingIR},'*'); } };
+  f.addEventListener('load',send,{once:true});
+  setTimeout(send,600);          /* 已经加载过的情况：load 不会再触发 */
+};
+let pendingIR=null;
+/* 积木页 ready 之后会回一声，这时候再补一次（上面那两下都可能早于它的脚本跑完） */
+window.addEventListener('message',e=>{
+  if(e.data&&e.data.blocksReady&&pendingIR){
+    $('#ifBlocks').contentWindow.postMessage({loadIR:pendingIR},'*'); pendingIR=null;
+  }
+});
+function engineLabel(r){
+  if(r.engine==='fallback')return'🧪 本地兜底'+(r.note?`（${r.note}）`:'');
+  if(r.engine==='empty')return'';
+  return`⚡ ${r.model||'模型'} 生成`;
+}
+
+/* 积木编程整页搬去了 Blockly（/blocks，见上面那个 iframe），旧的手搓积木 JS 一并删掉。
+   留着的话 `$('#blkRun').onclick=...` 这些顶层绑定会打空，整页脚本从那行起全停 ——
+   这个坑刚在「数字识别 → YOLO 部署」那次踩过一次，`web_smoke.py` 就是那次加的，
+   这次它当场把这几个 id 报出来了。 */
+/* ── 视觉认知 ── */
+$('#idBtn').onclick=async()=>{
+  const cam=$('#visCam');cam.classList.add('scanning');
+  $('#idBtn').disabled=true;$('#idCard').innerHTML='<div class="muted">识别中…</div>';
+  try{
+    const c=await (await fetch('/api/vision/identify',{method:'POST'})).json();
+    $('#idCard').innerHTML=`
+      <div style="font-size:30px;font-weight:800">${c.name||'?'}</div>
+      <div class="muted" style="margin:2px 0 10px">${c.category||''} · 置信度 ${pct(c.confidence||0)}</div>
+      <p>${c.description||''}</p>
+      <div>${(c.attributes||[]).map(a=>`<span class="tag">${a}</span>`).join('')}</div>
+      <div class="muted" style="margin-top:12px">来源：${c.engine==='model'?('模型 '+c.model):(c.note||c.engine)}</div>`;
+  }catch(e){$('#idCard').innerHTML='<div class="muted">识别失败</div>';}
+  cam.classList.remove('scanning');$('#idBtn').disabled=false;
+};
+
+/* ── 模型微调 ── */
+let ftWS, lossH=[], mapH=[], precH=[], recH=[];
+function line(cv,series,colors,max=1){
+  const c=cv.getContext('2d'),W=cv.width=cv.clientWidth*2,H=cv.height=cv.clientHeight*2;
+  c.clearRect(0,0,W,H);c.lineWidth=2;
+  c.strokeStyle='#1a2340';for(let i=0;i<=4;i++){const y=H*i/4;c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();}
+  const n=Math.max(series[0].length,2);
+  series.forEach((s,si)=>{
+    c.strokeStyle=colors[si];c.lineWidth=3;c.beginPath();
+    s.forEach((v,i)=>{const x=W*i/(n-1||1),y=H-(v/max)*H*0.92-H*0.04;i?c.lineTo(x,y):c.moveTo(x,y);});
+    c.stroke();
+    if(s.length){const v=s[s.length-1],x=W*(s.length-1)/(n-1||1),y=H-(v/max)*H*0.92-H*0.04;
+      c.fillStyle=colors[si];c.beginPath();c.arc(x,y,5,0,7);c.fill();}
+  });
+}
+function drawFtCharts(){
+  line($('#cvLoss'),[lossH],['#00e5ff'],Math.max(1,Math.max(...lossH,1)));
+  line($('#cvMetric'),[mapH,precH,recH],['#37e39b','#7c5cff','#ffcc44'],1);
+}
+function ftLog(m){const el=$('#ftLog');const d=document.createElement('div');d.className='l';d.textContent=m;el.appendChild(d);el.scrollTop=el.scrollHeight;}
+function ftReset(){lossH=[];mapH=[];precH=[];recH=[];$('#ftLog').innerHTML='';$('#ftClasses').innerHTML='';drawFtCharts();}
+function applyEpoch(m){
+  $('#ftBar').style.width=(m.progress*100)+'%';
+  $('#ftEpochLbl').textContent=`${m.epoch} / ${m.epochs}`;
+  $('#ftEta').textContent=m.eta?`· 约剩 ${m.eta}s`:'';
+  $('#mMap').textContent=pct(m.metrics.map50);
+  $('#mPrec').textContent=pct(m.metrics.precision);
+  $('#mRec').textContent=pct(m.metrics.recall);
+  /* 真训练时 loss 由 trainer 给，个别版本可能拿不到 —— 显示成 — 而不是崩掉 */
+  const tot=(m.loss&&typeof m.loss.total==='number')?m.loss.total:null;
+  $('#mLoss').textContent=tot===null?'—':tot.toFixed(3);
+  lossH.push(tot===null?(lossH.length?lossH[lossH.length-1]:0):tot);
+  mapH.push(m.metrics.map50);precH.push(m.metrics.precision);recH.push(m.metrics.recall);
+  drawFtCharts();
+  const cc=$('#ftClasses');cc.innerHTML='';
+  Object.entries(m.per_class||{}).forEach(([k,v])=>{
+    const d=document.createElement('div');d.className='cbar';
+    d.innerHTML=`<div>${k}</div><div class="t"><i style="width:${v*100}%"></i></div><div>${pct(v)}</div>`;
+    cc.appendChild(d);
+  });
+  if(m.epoch%5===0||m.epoch===m.epochs)
+    ftLog(`epoch ${String(m.epoch).padStart(3)}/${m.epochs}  loss ${tot===null?'—':tot.toFixed(3)}  mAP50 ${pct(m.metrics.map50)}  lr ${m.lr}`);
+}
+/* ── 数据集交接：「点选跟踪」攒的样本就是这里的训练输入 ──
+   后端 /api/finetune/dataset 直接问跟踪会话要目录，所以这一页单独打开也拿得到，
+   不依赖跨 tab 传参。 */
+let FTDS=null;
+async function ftDataset(){
+  const d=await (await fetch('/api/finetune/dataset')).json();
+  FTDS=d;
+  const ds=d.dataset,env=d.env||{};
+  const badge=$('#dsBadge'),rows=[];
+  if(!ds){badge.textContent='没有数据集';badge.className='badge off';
+    rows.push(['数据集','点选跟踪还没开始攒（那一页的开关默认是关的）']);}
+  else{
+    /* 三档，不是两档：够不够开训 ≠ 够不够训好。16 张能训但框不准，
+       页面上不说清楚，孩子会以为"是模型不行"。 */
+    badge.textContent=!ds.ready?`${ds.labeled} 张 · 还不够`
+      :(ds.good?`${ds.labeled} 张 · 可以真训`:`${ds.labeled} 张 · 能训但偏少`);
+    badge.className='badge '+(ds.good?'ok':'off');
+    rows.push(['目录',ds.dir],['带标注的图',`${ds.labeled} / ${ds.images}`],
+              ['类别',(ds.classes||[]).join('、')||'—']);
+    if(ds.hint)rows.push([ds.ready?'提醒':'还差什么',ds.hint]);
+  }
+  rows.push(['训练环境',env.ready?`torch ${env.torch} · ultralytics ${env.ultralytics} · ${env.gpu||env.device}`
+                                 :('不满足：'+(env.reason||'?'))]);
+  if(env.reason&&env.ready)rows.push(['注意',env.reason]);
+  $('#dsKv').innerHTML=rows.map(([k,v])=>`<b>${k}</b><span>${esc(v)}</span>`).join('');
+  /* 基础模型下拉只列**本地有的**权重：让 ultralytics 自己去下载会在没网的现场卡住 */
+  const sel=$('#ftModel'),want=sel.value;
+  const list=(env.weights||[]).length?env.weights:['yolov8n'];
+  sel.innerHTML=list.map(w=>`<option${w===want?' selected':''}>${w}</option>`).join('');
+  const mode=$('#ftMode');
+  const real=!!(ds&&ds.ready&&env.ready);
+  mode.textContent=real?'可真实训练':'当前只能模拟';
+  mode.className='badge '+(real?'ok':'off');
+}
+const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+$('#dsRefresh').onclick=ftDataset;
+$('#dsGoTrack').onclick=()=>go('track');
+ENTER['finetune']=ftDataset;
+
+$('#ftStart').onclick=async()=>{
+  ftReset();
+  const body={model:$('#ftModel').value,epochs:+$('#ftEpochs').value,
+              dataset_size:+$('#ftData').value,speed:+$('#ftSpeed').value,
+              mode:$('#ftMd').value,imgsz:+$('#ftImgsz').value,batch:+$('#ftBatch').value};
+  const r=await (await fetch('/api/finetune/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+  if(!r.ok){toast(r.error||'启动失败');ftLog('❌ '+(r.error||'启动失败'));return;}
+  const j=r.job||{};
+  ftBadge(j.mode);
+  ftLog(`▶ ${j.mode==='real'?'真实训练':'模拟'} ${body.model} · ${j.dataset_size} 张 · ${body.epochs} epoch`);
+  if(j.note)ftLog('  '+j.note);
+  if(j.mode==='real')ftLog('  第一轮要装载模型和数据，可能要等十几秒');
+  connectFt();
+};
+function ftBadge(mode){
+  const b=$('#ftMode');
+  b.textContent=mode==='real'?'● 真实训练中':'○ 模拟曲线';
+  b.className='badge '+(mode==='real'?'ok':'off');
+}
+function ftShowResult(job){
+  if(!job||job.mode!=='real'||!job.result){$('#ftResultCard').style.display='none';return;}
+  const r=job.result,f=r.final||{},pv=r.preview||{};
+  const rows=[['基础模型',r.base_model],['最好的 mAP50',pct(job.best_map)],
+    ['最终 P / R',`${pct(f.precision||0)} / ${pct(f.recall||0)}`],
+    ['最终 mAP50-95',pct(f['mAP50-95']||0)],
+    ['训练/验证张数',`${(r.dataset||{}).train} / ${(r.dataset||{}).val}`],
+    ['权重',r.best_weights||'(没生成)'],['产物目录',r.save_dir],
+    ['试跑',pv.error?('失败：'+pv.error)
+      :(pv.n!==undefined?`在一张训练图上框出 ${pv.n} 个目标`
+        +(pv.boxes&&pv.boxes[0]?`（${pv.boxes[0].name} ${pv.boxes[0].conf}）`:''):'—')]];
+  $('#ftResult').innerHTML=rows.map(([k,v])=>`<b>${k}</b><span>${esc(v)}</span>`).join('');
+  $('#ftResultCard').style.display='';
+}
+$('#ftStop').onclick=()=>fetch('/api/finetune/stop',{method:'POST'});
+function connectFt(){
+  const proto=location.protocol==='https:'?'wss':'ws';
+  ftWS&&ftWS.close();
+  ftWS=new WebSocket(`${proto}://${location.host}/api/finetune/ws`);
+  ftWS.onmessage=ev=>{
+    const m=JSON.parse(ev.data);
+    if(m.type==='epoch')applyEpoch(m);
+    else if(m.type==='dataset')ftLog(`📦 数据集就绪：train ${m.dataset.train} / val ${m.dataset.val} · 类别 ${m.dataset.classes.join('、')}`);
+    else if(m.type==='done'){
+      ftLog(`✅ ${m.job.mode==='real'?'真实训练':'模拟'}完成 · best mAP50 ${pct(m.job.best_map)}`);
+      if(m.job.result&&m.job.result.best_weights)ftLog('   权重 '+m.job.result.best_weights);
+      ftShowResult(m.job);toast('🎉 微调完成！');ftDataset();}
+    else if(m.type==='stopped')ftLog('⏹ 已停止');
+    else if(m.type==='error')ftLog('❌ '+m.error);
+    else if(m.type==='snapshot'&&m.job){
+      ftBadge(m.job.mode);(m.job.history||[]).forEach(applyEpoch);ftShowResult(m.job);}
+  };
+}
+window.addEventListener('resize',()=>{if(lossH.length)drawFtCharts();});
+
+/* ── YOLO 部署：挑一个权重，**点了「加载」才加载** ──
+   列权重只是读文件名（后端一行 torch 都不 import）；「加载」那一下才是真的把模型
+   读进显存。所以这一页可以随便开，不会白占显卡。 */
+let dpTimer=null, dpWeights=[];
+async function dpList(){
+  const r=await (await fetch('/api/deploy/list')).json();
+  dpWeights=r.weights||[];
+  const sel=$('#dpPick'), want=sel.value;
+  /* 刚训出来的排最前面，并且把"训得怎么样"写在选项里 —— 挑模型的时候最想知道的
+     就是这个，不该逼人再去翻另一页。 */
+  const fine=dpWeights.filter(w=>w.source==='finetune');
+  const built=dpWeights.filter(w=>w.source!=='finetune');
+  const opt=w=>{
+    const m=w.meta||{};
+    const extra=w.source==='finetune'
+      ? ` — mAP50 ${m.best_map!=null?(m.best_map*100).toFixed(1)+'%':'?'}`
+        +`${m.images?' · '+m.images+' 张':''}${m.epochs?' · '+m.epochs+' 轮':''}`
+      : ` — ${w.size_mb} MB`;
+    return `<option value="${escAttr(w.path)}"${w.path===want?' selected':''}>${esc(w.name)}${esc(extra)}</option>`;
+  };
+  sel.innerHTML=(fine.length?`<optgroup label="刚训出来的（模型微调页）">${fine.map(opt).join('')}</optgroup>`:'')
+    +(built.length?`<optgroup label="内置 / 以前训好的">${built.map(opt).join('')}</optgroup>`:'');
+  if(!dpWeights.length)sel.innerHTML='<option>没有找到任何权重</option>';
+  dpRender(r.status);
+}
+const escAttr=s=>String(s??'').replace(/"/g,'&quot;');
+function dpRender(st){
+  if(!st){$('#dpBadge').textContent='未启用';$('#dpBadge').className='badge off';return;}
+  const on=st.loaded;
+  $('#dpBadge').textContent=on?'已加载':'未加载';
+  $('#dpBadge').className='badge '+(on?'ok':'off');
+  $('#dpLive').textContent=on?'跑着呢':'未加载';
+  $('#dpLive').className='badge '+(on?'ok':'off');
+  const m=st.model||{}, meta=m.meta||{};
+  const rows=on?[['模型',m.name],['来自',m.source==='finetune'?'「模型微调」页刚训的':'内置 / 以前训好的'],
+      ['类别',(m.classes||[]).join('、')],['设备',m.device],
+      ['加载用时',(m.load_ms||0).toFixed(0)+' ms'],['已加载',Math.round(m.uptime_s||0)+' 秒'],
+      ['权重',m.path]]
+    :[['状态','还没加载任何模型 —— 挑一个然后点「加载」']];
+  if(on&&meta.best_map!=null)rows.splice(3,0,['训练时的 mAP50',(meta.best_map*100).toFixed(1)+'%'],
+    ['训练用了',`${meta.images||'?'} 张 · ${meta.epochs||'?'} 轮 · 基于 ${meta.base_model||'?'}`]);
+  if(st.error)rows.push(['最近的问题',st.error]);
+  $('#dpMeta').innerHTML=rows.map(([k,v])=>`<b>${k}</b><span>${esc(v)}</span>`).join('');
+  $('#dpN').textContent=(st.last&&st.last.n!=null)?st.last.n:'—';
+  $('#dpRate').textContent=st.inferences?pct(st.hit_rate):'—';
+  $('#dpMs').textContent=st.last_ms?st.last_ms.toFixed(0)+' ms':'—';
+  const boxes=(st.last&&st.last.boxes)||[];
+  $('#dpBoxes').innerHTML=boxes.length
+    ? '<div class="classbars">'+boxes.map(b=>
+        `<div class="cbar"><div>${esc(b.name)}</div><div class="t"><i style="width:${b.conf*100}%"></i></div><div>${pct(b.conf)}</div></div>`).join('')+'</div>'
+    : '<div class="empty">'+(on?'这一帧没框到东西':'还没有结果')+'</div>';
+  on?dpMount():dpUnmount();
+}
+function dpMount(){ mjpegInto('#dpCam','/deploy/annotated.mjpg',
+  {waiting:'等第一帧推理结果…',idle:'还没有画面（摄像头在推流吗？）'}); }
+function dpUnmount(){ unmountMjpeg('#dpCam'); }
+async function dpPoll(){ dpRender(await (await fetch('/api/deploy/status')).json()); }
+$('#dpLoad').onclick=async()=>{
+  const path=$('#dpPick').value;if(!path)return;
+  const btn=$('#dpLoad');btn.disabled=true;btn.textContent='加载中…';
+  try{
+    const r=await (await fetch('/api/deploy/load',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({path})})).json();
+    if(!r.ok){toast(r.error||'加载失败');dpRender(r);return;}
+    toast('已加载：'+(r.model?r.model.name:''));
+    await fetch('/api/deploy/config',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({conf:+$('#dpConf').value,fps:+$('#dpFps').value})});
+    dpRender(r);
+  }finally{btn.disabled=false;btn.textContent='📥 加载';}
+};
+$('#dpUnload').onclick=async()=>{dpRender(await (await fetch('/api/deploy/unload',{method:'POST'})).json());toast('已卸载');};
+$('#dpReload').onclick=dpList;
+$('#dpConf').onchange=$('#dpFps').onchange=()=>fetch('/api/deploy/config',{method:'POST',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({conf:+$('#dpConf').value,fps:+$('#dpFps').value})});
+ENTER.deploy=()=>{dpList();dpTimer=setInterval(dpPoll,700);};
+LEAVE.deploy=()=>{clearInterval(dpTimer);dpTimer=null;dpUnmount();};
+
+/* 数字识别那一页已经换成「YOLO 部署」，它的 JS 一并删掉。
+   留着的话最要命的不是死代码，是 $('#dtLock').onchange=... 这种**顶层绑定**：
+   元素没了，$() 返回 null，赋值当场抛 TypeError，**它后面的所有顶层语句就都不跑了**
+   —— 包括文件最后那句 loadCfg()。表现是整页配置没加载、摄像头不挂载、徽章停在「…」，
+   看起来像「8082 连不上摄像头」，其实跟摄像头一点关系都没有。 */
+/* ── 数字孪生：MuJoCo 实时渲染 + 关节表 ── */
+let twTimer=null,twMeta={joints:[]},twDrag=null,twCamPending=null,twCamTimer=null;
+function twMount(){
+  /* 渲染器是进这一页才拉起来的，头几秒必然没有帧 —— 所以更要用会重试的那个挂载 */
+  mjpegInto('#twCam','/twin.mjpg',{waiting:'渲染器启动中…',idle:'渲染器还没出帧（会一直重试）'});
+}
+function twUnmount(){unmountMjpeg('#twCam');}
+function twPushCam(){                       // 拖动很密，节流到 ~12/s 再发
+  if(twCamTimer||!twCamPending)return;
+  twCamTimer=setTimeout(async()=>{
+    const body=twCamPending;twCamPending=null;twCamTimer=null;
+    try{await fetch('/api/twin/camera',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}catch(e){}
+    if(twCamPending)twPushCam();
+  },80);
+}
+(()=>{
+  const box=$('#twCam');
+  box.addEventListener('mousedown',e=>{twDrag={x:e.clientX,y:e.clientY};box.style.cursor='grabbing';});
+  window.addEventListener('mouseup',()=>{twDrag=null;box.style.cursor='grab';});
+  window.addEventListener('mousemove',e=>{
+    if(!twDrag||!twMeta.camera)return;
+    const dx=e.clientX-twDrag.x,dy=e.clientY-twDrag.y;twDrag={x:e.clientX,y:e.clientY};
+    twMeta.camera.azimuth=(twMeta.camera.azimuth||0)-dx*0.4;
+    twMeta.camera.elevation=Math.max(-89,Math.min(89,(twMeta.camera.elevation||0)+dy*0.3));
+    twCamPending={azimuth:twMeta.camera.azimuth,elevation:twMeta.camera.elevation};twPushCam();
+  });
+  box.addEventListener('wheel',e=>{
+    if(!twMeta.camera)return;e.preventDefault();
+    twMeta.camera.distance=Math.max(0.05,(twMeta.camera.distance||1)*(e.deltaY>0?1.12:0.89));
+    twCamPending={distance:twMeta.camera.distance};twPushCam();
+  },{passive:false});
+})();
+function twRender(m){
+  twMeta=m;
+  const st=$('#twState');
+  const label={ready:'● 渲染中',starting:'启动中…',failed:'✗ 不可用',stopped:'已停止',disabled:'未启用'}[m.state]||m.state;
+  st.textContent=label+(m.error?('：'+m.error):'');
+  st.className='badge '+(m.state==='ready'?'ok':'off');
+  $('#twFps').textContent=m.fps?(m.fps+' fps'):'—';
+  $('#twModel').textContent=(m.model||'—')+(m.width?` · ${m.width}×${m.height}`:'');
+  const sv={ok:'● 全部关节已跟随',partial:'◐ 部分关节读到',unreachable:'○ 读不到板子',idle:'未开始读'}[m.servo_state]||m.servo_state;
+  $('#twServo').textContent=sv;
+  $('#twRead').textContent=m.last_read_ms?(m.last_read_ms+' ms'):'—';
+  $('#twFrames').textContent=m.frames??'—';
+  $('#twCount').textContent=(m.joints||[]).length+' 路';
+  if($('#twSource').value!==m.source)$('#twSource').value=m.source;
+  /* 读关节走的是 MR 控制口，不是 ROBOT_CONTROL_HOST；提示按真实读数状态给。*/
+  $('#twHint').textContent=(m.servo_state==='ok'||m.servo_state==='partial')?''
+    :(m.board_ready?'⚠ 板子在线但读不到舵机回报（它可能正忙着放动作）；可切到 manual 手动摆姿势演示。'
+                   :'⚠ 机器人板不在线（没收到它的报到），读不到真实舵机；可切到 manual 手动摆姿势演示。');
+  twJoints(m.joints||[],m.source);
+}
+function twJoints(joints,source){
+  const box=$('#twJoints');
+  const manual=source==='manual';
+  if(!joints.length){box.innerHTML='<div class="muted">没有关节配置（检查 mtw/config/robot.mtw.yaml）</div>';return;}
+  // 结构稳定时只更新数值，避免拖滑条时被整表重绘打断
+  if(box.dataset.n!==String(joints.length)||box.dataset.manual!==String(manual)){
+    box.dataset.n=joints.length;box.dataset.manual=manual;
+    box.innerHTML=joints.map(j=>`<div class="cbar" data-j="${j.name}" style="grid-template-columns:190px 60px 1fr 78px">
+      <div>${j.name}<div class="muted" style="font-size:11px">ID ${j.servo_id} · 零位 ${j.neutral} · 方向 ${j.direction>0?'+':'−'}</div></div>
+      <div class="muted" data-raw>—</div>
+      <input type="range" data-slider min="-120" max="120" step="0.5" value="0" ${manual?'':'disabled'} style="padding:0">
+      <div data-deg>—</div></div>`).join('');
+    box.querySelectorAll('[data-slider]').forEach(sl=>{
+      sl.oninput=()=>{
+        const name=sl.closest('.cbar').dataset.j;
+        sl.closest('.cbar').querySelector('[data-deg]').textContent=(+sl.value).toFixed(1)+'°';
+        fetch('/api/twin/joints',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({deg:{[name]:+sl.value}})}).catch(()=>{});
+      };
+    });
+  }
+  joints.forEach(j=>{
+    const row=box.querySelector(`.cbar[data-j="${j.name}"]`);if(!row)return;
+    row.querySelector('[data-raw]').textContent=j.raw!=null?j.raw:'—';
+    row.querySelector('[data-deg]').textContent=j.deg.toFixed(1)+'°';
+    const sl=row.querySelector('[data-slider]');
+    if(document.activeElement!==sl)sl.value=j.deg;
+  });
+}
+async function twPoll(){
+  try{twRender(await (await fetch('/api/twin/meta')).json());}catch(e){$('#twState').textContent='后端无响应';}
+}
+/* 渲染器**进这一页才拉起来**：那是个占 GPU 的子进程，没人看的时候不该在跑
+   （训练和别的活儿正好要那块卡）。/api/twin/start 是幂等的，重复进不会重复起。 */
+ENTER.twin=()=>{fetch('/api/twin/start',{method:'POST'}).catch(()=>{});
+  twMount();twPoll();twTimer=setInterval(twPoll,1000);};
+LEAVE.twin=()=>{clearInterval(twTimer);twTimer=null;twUnmount();};
+$('#twSource').onchange=async()=>{
+  await fetch('/api/twin/source',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({source:$('#twSource').value})});
+  twPoll();
+};
+$('#twReset').onclick=async()=>{
+  const d=(twMeta.extent||0.5)*2.4;
+  twMeta.camera={azimuth:135,elevation:-15,distance:d};
+  await fetch('/api/twin/camera',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(twMeta.camera)});
+};
+$('#twRestart').onclick=async()=>{
+  $('#twRestart').disabled=true;$('#twState').textContent='重启中…';
+  try{const r=await (await fetch('/api/twin/restart',{method:'POST'})).json();toast(r.ok?'渲染器已重启':(r.error||'重启失败'));}catch(e){toast('请求失败');}
+  $('#twRestart').disabled=false;twUnmount();twMount();twPoll();
+};
+
+/* ── 评价报告 ── */
+let RP=null;
+function radar(cv,labels,values){
+  const c=cv.getContext('2d'),W=cv.width=cv.clientWidth*2,H=cv.height=cv.clientHeight*2;
+  const cx=W/2,cy=H/2,R=Math.min(W,H)/2-58,n=labels.length;
+  c.clearRect(0,0,W,H);if(!n)return;
+  const pt=(i,r)=>[cx+r*Math.cos(-Math.PI/2+2*Math.PI*i/n),cy+r*Math.sin(-Math.PI/2+2*Math.PI*i/n)];
+  c.strokeStyle='#1a2340';c.lineWidth=2;
+  for(let ring=1;ring<=4;ring++){c.beginPath();for(let i=0;i<n;i++){const[x,y]=pt(i,R*ring/4);i?c.lineTo(x,y):c.moveTo(x,y);}c.closePath();c.stroke();}
+  for(let i=0;i<n;i++){const[x,y]=pt(i,R);c.beginPath();c.moveTo(cx,cy);c.lineTo(x,y);c.stroke();}
+  c.beginPath();
+  values.forEach((v,i)=>{const[x,y]=pt(i,R*Math.max(0,Math.min(100,v))/100);i?c.lineTo(x,y):c.moveTo(x,y);});
+  c.closePath();c.fillStyle='#00e5ff33';c.fill();c.strokeStyle='#00e5ff';c.lineWidth=4;c.stroke();
+  values.forEach((v,i)=>{const[x,y]=pt(i,R*Math.max(0,Math.min(100,v))/100);c.fillStyle='#7c5cff';c.beginPath();c.arc(x,y,7,0,7);c.fill();});
+  c.fillStyle='#8fa0c4';c.font='24px "Segoe UI","Microsoft YaHei",sans-serif';c.textAlign='center';c.textBaseline='middle';
+  labels.forEach((l,i)=>{const[x,y]=pt(i,R+34);c.fillText(l,x,y);});
+}
+const RP_METRIC_LABELS={window_minutes:'统计时长(分)',engaged_minutes:'实际互动(分)',child_turns:'孩子说话轮次',
+  robot_turns:'机器人回应轮次',child_chars:'孩子总字数',avg_child_chars:'平均每句字数',questions:'主动提问次数',
+  programs:'编程次数',actions:'触发动作次数',vision_calls:'视觉识别次数',detect_frames:'检测帧数',
+  detect_hit_rate:'检测命中率',detect_to_model:'矫正图送基模'};
+function rpRender(r){
+  RP=r;
+  const dims=(CFG.dimensions||[]).length?CFG.dimensions:[{key:'expression',label:'表达交流'}];
+  $('#rpEngine').textContent={model:'⚡ '+(r.model||'模型')+' 生成',local:'🧪 本地指标换算',empty:'无数据'}[r.engine]||r.engine||'—';
+  $('#rpEngine').className='badge '+(r.engine==='model'?'ok':'off');
+  $('#rpOverall').textContent=r.overall!=null?r.overall:'—';
+  $('#rpTurns').textContent=(r.metrics||{}).child_turns??'—';
+  radar($('#rpRadar'),dims.map(d=>d.label),dims.map(d=>(r.scores||{})[d.key]||0));
+  $('#rpSummary').innerHTML=`<p>${r.summary||'—'}</p>`+
+    (r.next_topic?`<div class="muted">下次可以聊：<span class="tag">${r.next_topic}</span></div>`:'')+
+    (r.note?`<div class="muted" style="margin-top:6px">${r.note}</div>`:'');
+  $('#rpScores').innerHTML=dims.map(d=>{const v=(r.scores||{})[d.key]||0;
+    return `<div class="cbar"><div>${d.label}</div><div class="t"><i style="width:${v}%"></i></div><div>${v}</div></div>`;}).join('');
+  const list=(items,empty)=>items&&items.length?items.map(x=>`<div style="margin:0 0 8px">• ${x}</div>`).join(''):`<div class="empty">${empty}</div>`;
+  $('#rpHigh').innerHTML=list(r.highlights,'本次没有可讲的亮点');
+  $('#rpSug').innerHTML=list(r.suggestions,'暂无建议');
+  $('#rpMetrics').innerHTML=Object.entries(r.metrics||{}).filter(([k])=>RP_METRIC_LABELS[k])
+    .map(([k,v])=>`<b>${RP_METRIC_LABELS[k]}</b><span>${v===true?'是':v===false?'否':v}</span>`).join('')
+    +(r.metrics&&r.metrics.topics&&r.metrics.topics.length?`<b>高频词</b><span>${r.metrics.topics.map(t=>`<span class="tag">${t}</span>`).join('')}</span>`:'');
+}
+$('#rpGen').onclick=async()=>{
+  $('#rpGen').disabled=true;$('#rpMsg').textContent='正在汇总本段互动并生成评价…';
+  try{
+    const body={window_minutes:$('#rpWindow').value?+$('#rpWindow').value:null,note:$('#rpNote').value};
+    const r=await (await fetch('/api/report/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    if(r.ok){rpRender(r.report);$('#rpMsg').textContent='✅ 已生成并保存：'+r.report.id;toast('📊 报告已生成');rpList();}
+    else $('#rpMsg').textContent='⚠ '+(r.error||'生成失败');
+  }catch(e){$('#rpMsg').textContent='请求失败';}
+  $('#rpGen').disabled=false;
+};
+$('#rpPrint').onclick=()=>window.print();
+$('#rpExport').onclick=()=>{
+  if(!RP){toast('先生成一份报告');return;}
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(RP,null,2)],{type:'application/json'}));
+  a.download='report-'+RP.id+'.json';a.click();URL.revokeObjectURL(a.href);
+};
+async function rpList(){
+  try{
+    const r=await (await fetch('/api/report/list')).json();
+    const rows=r.reports||[];
+    $('#rpList').innerHTML=rows.length?rows.map(x=>`<div class="tag" style="cursor:pointer;display:block;margin:0 0 6px" data-rid="${x.id}">
+      ${x.id} · ${x.child||'—'} · 综合 ${x.overall??'—'} · ${x.turns} 轮 ${x.engine==='model'?'⚡':'🧪'}</div>`).join('')
+      :'<div class="muted">还没有报告</div>';
+    $('#rpList').querySelectorAll('[data-rid]').forEach(el=>el.onclick=async()=>{
+      const r2=await (await fetch('/api/report/get?id='+encodeURIComponent(el.dataset.rid))).json();
+      if(r2.ok){rpRender(r2.report);$('#rpMsg').textContent='已载入历史报告 '+r2.report.id;}
+      else toast(r2.error||'读取失败');
+    });
+  }catch(e){$('#rpList').innerHTML='<div class="muted">加载失败</div>';}
+}
+$('#rpReload').onclick=rpList;
+ENTER.report=()=>{rpList();if(RP)rpRender(RP);};
+window.addEventListener('resize',()=>{if(RP)rpRender(RP);});
+
+loadCfg();
+</script>

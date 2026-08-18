@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>具身智能后端 · 控制台</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>" />
+<style>
+  /* ── 设计令牌：与架构图同一套分类色 ─────────────────────────── */
+  :root {
+    --bg: #f2f5f9; --panel: #ffffff; --panel2: #eaeef4; --line: #d8e0ea; --line2: #e7edf4;
+    --ink: #131a23; --muted: #5d6c7e; --faint: #8b99ab;
+    --brand: #b97a1c;
+    --audio: #b06a12; --video: #6b4ddb; --model: #cf3d68; --tool: #178a5e; --infra: #1d76b5;
+    --ok: #178a5e; --warn: #a87716; --err: #c9463d;
+    --shadow: 0 1px 2px rgba(18,32,48,.05), 0 6px 20px rgba(18,32,48,.06);
+    --radius: 12px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1219; --panel: #151d29; --panel2: #101722; --line: #253143; --line2: #1c2634;
+      --ink: #e9eef6; --muted: #93a3b6; --faint: #64748a;
+      --brand: #eda948;
+      --audio: #f0a94e; --video: #9d84ff; --model: #f06f92; --tool: #43c48d; --infra: #4fb0ee;
+      --ok: #43c48d; --warn: #dfa844; --err: #ef6c5f;
+      --shadow: 0 1px 2px rgba(0,0,0,.45), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="light"] {
+    --bg: #f2f5f9; --panel: #ffffff; --panel2: #eaeef4; --line: #d8e0ea; --line2: #e7edf4;
+    --ink: #131a23; --muted: #5d6c7e; --faint: #8b99ab;
+    --brand: #b97a1c;
+    --audio: #b06a12; --video: #6b4ddb; --model: #cf3d68; --tool: #178a5e; --infra: #1d76b5;
+    --ok: #178a5e; --warn: #a87716; --err: #c9463d;
+    --shadow: 0 1px 2px rgba(18,32,48,.05), 0 6px 20px rgba(18,32,48,.06);
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1219; --panel: #151d29; --panel2: #101722; --line: #253143; --line2: #1c2634;
+    --ink: #e9eef6; --muted: #93a3b6; --faint: #64748a;
+    --brand: #eda948;
+    --audio: #f0a94e; --video: #9d84ff; --model: #f06f92; --tool: #43c48d; --infra: #4fb0ee;
+    --ok: #43c48d; --warn: #dfa844; --err: #ef6c5f;
+    --shadow: 0 1px 2px rgba(0,0,0,.45), 0 10px 30px rgba(0,0,0,.35);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.55 ui-sans-serif, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "Cascadia Code", "SF Mono", Consolas, ui-monospace, monospace; }
+  .num { font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; }
+
+  /* ── 顶栏 ────────────────────────────────────────────────── */
+  .topbar {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 14px;
+    padding: 10px 20px; background: var(--panel);
+    border-bottom: 1px solid var(--line); box-shadow: var(--shadow);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand .glyph {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--brand) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent);
+    font-size: 18px;
+  }
+  .brand h1 { font-size: 15.5px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  .brand .sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .topbar .spacer { flex: 1; }
+  .minipill {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--muted);
+    padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2);
+    white-space: nowrap;
+  }
+  .minipill .led { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+  .minipill .led.on  { background: var(--ok);  box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 70%, transparent); }
+  .minipill .led.warn{ background: var(--warn);box-shadow: 0 0 6px color-mix(in srgb, var(--warn) 70%, transparent); }
+  .minipill .led.off { background: var(--err); }
+  .iconbtn {
+    border: 1px solid var(--line); background: var(--panel2); border-radius: 9px;
+    padding: 5px 11px; cursor: pointer; font-size: 12.5px; color: var(--muted);
+  }
+  .iconbtn:hover { color: var(--ink); border-color: var(--faint); }
+  .iconbtn.on  { color: var(--ok);  border-color: color-mix(in srgb, var(--ok)  45%, transparent); background: color-mix(in srgb, var(--ok)  12%, transparent); font-weight: 600; }
+  .iconbtn.off { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); background: color-mix(in srgb, var(--err) 12%, transparent); font-weight: 600; }
+  .iconbtn:focus-visible, .chip:focus-visible, .linklike:focus-visible {
+    outline: 2px solid var(--brand); outline-offset: 2px;
+  }
+
+  /* ── 主布局 ──────────────────────────────────────────────── */
+  .main {
+    display: grid; grid-template-columns: 372px minmax(0, 1fr); gap: 16px;
+    padding: 16px 20px 24px; max-width: 1480px; margin: 0 auto;
+    height: calc(100vh - 56px);
+  }
+  @media (max-width: 920px) { .main { grid-template-columns: 1fr; height: auto; } }
+  .rail { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; padding-right: 2px; }
+  @media (max-width: 920px) { .rail { overflow: visible; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); overflow: hidden; flex: none;
+  }
+  .card > h2 {
+    margin: 0; padding: 11px 14px 10px; font-size: 11.5px; font-weight: 650;
+    text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+    border-bottom: 1px solid var(--line2);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card > h2 .bar { width: 3px; height: 12px; border-radius: 2px; background: var(--c, var(--infra)); }
+
+  /* 状态瓦片 */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; }
+  .tile { padding: 12px 14px; border-top: 1px solid var(--line2); }
+  .tile:nth-child(-n+2) { border-top: 0; }
+  .tile:nth-child(odd) { border-right: 1px solid var(--line2); }
+  .tile .k { font-size: 11px; color: var(--muted); letter-spacing: .03em; }
+  .tile .v { margin-top: 4px; font-size: 15px; font-weight: 650; display: flex; align-items: baseline; gap: 6px; min-height: 24px; }
+  .tile .v .unit { font-size: 11px; color: var(--faint); font-weight: 500; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: color-mix(in srgb, var(--pc, var(--faint)) 13%, transparent);
+    color: var(--pc, var(--muted));
+  }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pulse::before { animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .pulse::before { animation: none; } }
+
+  /* 摄像头 */
+  .camwrap { position: relative; aspect-ratio: 4 / 3; background: var(--panel2); display: grid; place-items: center; }
+  .camwrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .camwrap img[hidden] { display: none; } /* 作者样式会盖过 UA 的 hidden，需显式声明 */
+  .camoff { text-align: center; color: var(--muted); font-size: 12.5px; padding: 12px; }
+  .camoff .big { font-size: 26px; margin-bottom: 6px; opacity: .6; }
+  .camplay {
+    margin-top: 10px; cursor: pointer; border-radius: 9px; padding: 6px 16px;
+    border: 1px solid color-mix(in srgb, var(--video) 45%, transparent);
+    background: color-mix(in srgb, var(--video) 14%, transparent); color: var(--video); font-weight: 600;
+  }
+  .camfoot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line2); }
+  .camfoot .stop { margin-left: auto; }
+  .linklike { background: none; border: none; color: var(--video); cursor: pointer; font-size: 11.5px; padding: 0; }
+
+  /* 对话流 */
+  .convo { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; max-height: 300px; overflow-y: auto; }
+  .msg { display: flex; flex-direction: column; gap: 3px; max-width: 92%; }
+  .msg .who { font-size: 10.5px; font-weight: 650; letter-spacing: .04em; color: var(--mc); }
+  .msg .bubble {
+    padding: 7px 11px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+    background: color-mix(in srgb, var(--mc) 9%, var(--panel2));
+    border: 1px solid color-mix(in srgb, var(--mc) 22%, transparent);
+    border-top-left-radius: 3px;
+  }
+  .msg.robot { align-self: flex-end; align-items: flex-end; }
+  .msg.robot .bubble { border-radius: 10px; border-top-right-radius: 3px; }
+  .msg time { font-size: 10px; color: var(--faint); }
+  .convo-empty { color: var(--faint); font-size: 12.5px; text-align: center; padding: 18px 0; }
+
+  /* 状态明细 */
+  details.raw summary { cursor: pointer; padding: 11px 14px; font-size: 11.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); user-select: none; }
+  details.raw[open] summary { border-bottom: 1px solid var(--line2); }
+  table.status { width: 100%; border-collapse: collapse; }
+  table.status td { padding: 5px 14px; border-top: 1px solid var(--line2); font-size: 12px; }
+  table.status tr:first-child td { border-top: 0; }
+  table.status td.k { color: var(--muted); white-space: nowrap; }
+  table.status td.v { text-align: right; word-break: break-all; }
+
+  /* ── 日志台 ──────────────────────────────────────────────── */
+  .console { display: flex; flex-direction: column; min-height: 420px; min-width: 0; }
+  .console .filters {
+    display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px;
+    border-bottom: 1px solid var(--line2); align-items: center;
+  }
+  .chip {
+    border: 1px solid var(--line); background: transparent; border-radius: 999px;
+    font-size: 11.5px; padding: 3px 11px; cursor: pointer; color: var(--muted);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .chip .cd { width: 7px; height: 7px; border-radius: 50%; background: var(--cc, var(--faint)); }
+  .chip.on { background: color-mix(in srgb, var(--cc, var(--muted)) 14%, transparent);
+             border-color: color-mix(in srgb, var(--cc, var(--muted)) 45%, transparent);
+             color: var(--ink); font-weight: 600; }
+  .filters .sep { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+  .logbody { flex: 1; overflow-y: auto; padding: 6px 0; font-size: 12.5px; }
+  .line { display: flex; gap: 10px; padding: 2.5px 14px; align-items: baseline; }
+  .line:hover { background: var(--panel2); }
+  .line time { color: var(--faint); flex: none; font-size: 11.5px; }
+  .line .src {
+    flex: none; min-width: 52px; text-align: center; font-size: 10.5px; font-weight: 650;
+    border-radius: 5px; padding: 1px 7px;
+    color: var(--sc, var(--muted));
+    background: color-mix(in srgb, var(--sc, var(--muted)) 12%, transparent);
+  }
+  .line .m { word-break: break-word; white-space: pre-wrap; }
+  .line.warn .m { color: var(--warn); }
+  .line.error { background: color-mix(in srgb, var(--err) 7%, transparent); }
+  .line.error .m { color: var(--err); }
+  .logfoot {
+    display: flex; align-items: center; gap: 14px; padding: 8px 14px;
+    border-top: 1px solid var(--line2); font-size: 12px; color: var(--muted);
+  }
+  .logfoot label { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .logfoot .count { margin-left: auto; }
+  .newbtn {
+    display: none; position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%);
+    border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
+    box-shadow: var(--shadow); padding: 5px 14px; font-size: 12px; cursor: pointer; color: var(--brand); font-weight: 600;
+  }
+  .console { position: relative; }
+  .newbtn.show { display: block; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="glyph">🤖</div>
+    <div>
+      <h1>具身智能后端</h1>
+      <div class="sub mono" id="modelTag">qwen3-omni-flash-realtime · pipecat</div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <span class="minipill" id="pillMic" title="进模型的那一路麦克风（MR_MIC_SOURCE 选哪块板）"><span class="led" id="ledRobot"></span>麦克风</span>
+  <span class="minipill" title="Qwen realtime 会话"><span class="led" id="ledQwen"></span>基模</span>
+  <span class="minipill" title="局域网摄像头"><span class="led" id="ledCam"></span>摄像头</span>
+  <span class="minipill" title="到后端的 WebSocket"><span class="led" id="ledWs"></span><span id="wsText">连接中</span></span>
+  <button class="iconbtn on" id="voiceBtn" title="语音处理开关">🎤 语音：开</button>
+  <button class="iconbtn" id="themeBtn" title="切换深浅主题">◐ 主题</button>
+</header>
+
+<div class="main">
+  <!-- 左栏 -->
+  <div class="rail">
+    <div class="card">
+      <h2 style="--c:var(--infra)"><span class="bar"></span>运行状态</h2>
+      <div class="tiles">
+        <!-- 两块板分开显示：分工见 docs/two-board.md。
+             A/V 板  = USB 摄像头(8005) + USB 麦克风(8006)；
+             机器人板 = ES8311 麦克风(8016) + 屏幕 + 舵机，控制口 2233。
+             两块板的麦克风都在推，**进模型的只有一路**（MR_MIC_SOURCE 选），
+             标题后面那个「→ 模型」就是当前选中的那块板。 -->
+        <div class="tile"><div class="k" id="kAv">A/V 板</div><div class="v" id="tRobot"><span class="pill" style="--pc:var(--faint)">未连接</span></div></div>
+        <div class="tile"><div class="k" id="kBoard">机器人板</div><div class="v" id="tBoard"><span class="pill" style="--pc:var(--faint)">未连接</span></div></div>
+        <div class="tile"><div class="k">基模</div><div class="v" id="tQwen"><span class="pill" style="--pc:var(--faint)">—</span></div></div>
+        <div class="tile"><div class="k">已送模型帧</div><div class="v num"><span id="tFrames">0</span><span class="unit" id="tFramesUnit">帧 @1fps</span></div></div>
+        <div class="tile"><div class="k">下行音频</div><div class="v num"><span id="tTx">0</span><span class="unit">KB</span></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="--c:var(--video)"><span class="bar"></span>摄像头画面</h2>
+      <div class="camwrap" id="camWrap">
+        <div class="camoff" id="camOff">
+          <div class="big">📷</div>
+          <div id="camMsg">等待画面…</div>
+          <button class="camplay" id="camPlay" hidden>▶ 预览</button>
+        </div>
+        <img id="camImg" alt="摄像头实时画面" hidden />
+      </div>
+      <div class="camfoot">
+        <span id="camInfo">后端转发 · 与送模型同帧</span>
+        <button class="linklike stop" id="camStop" hidden>■ 停止</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="--c:var(--model)"><span class="bar"></span>对话</h2>
+      <div class="convo" id="convo"><div class="convo-empty">等待对话…</div></div>
+    </div>
+
+    <div class="card">
+      <details class="raw">
+        <summary>全部状态键值</summary>
+        <table class="status"><tbody id="statusBody"></tbody></table>
+      </details>
+    </div>
+  </div>
+
+  <!-- 右栏：日志台 -->
+  <div class="card console">
+    <h2 style="--c:var(--brand)"><span class="bar"></span>实时日志</h2>
+    <div class="filters" id="srcFilters">
+      <button class="chip on" data-src="*">全部</button>
+      <span class="sep"></span>
+      <button class="chip" data-src="qwen"    style="--cc:var(--model)"><span class="cd"></span>qwen</button>
+      <button class="chip" data-src="robot"   style="--cc:var(--audio)"><span class="cd"></span>robot</button>
+      <button class="chip" data-src="camera"  style="--cc:var(--video)"><span class="cd"></span>camera</button>
+      <button class="chip" data-src="tool"    style="--cc:var(--tool)"><span class="cd"></span>tool</button>
+      <button class="chip" data-src="用户,机器人" style="--cc:var(--model)"><span class="cd"></span>对话</button>
+      <button class="chip" data-src="web,app" style="--cc:var(--infra)"><span class="cd"></span>系统</button>
+      <span class="sep"></span>
+      <button class="chip" data-lvl="warn,error" style="--cc:var(--err)"><span class="cd"></span>仅警告/错误</button>
+    </div>
+    <div class="logbody" id="log"></div>
+    <button class="newbtn" id="newBtn">↓ 有新日志</button>
+    <div class="logfoot">
+      <label><input type="checkbox" id="autoscroll" checked />自动滚动</label>
+      <button class="linklike" id="clearBtn" style="color:var(--muted)">清空</button>
+      <span class="count num" id="count">0 条</span>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+/* ── 主题 ─────────────────────────────────────────────── */
+(function initTheme(){
+  const q = new URLSearchParams(location.search).get('theme'); // ?theme=dark|light 便于调试/分享
+  const saved = q || localStorage.getItem('theme');
+  if (saved) document.documentElement.setAttribute('data-theme', saved);
+})();
+$('themeBtn').onclick = () => {
+  const cur = document.documentElement.getAttribute('data-theme')
+    || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+};
+
+/* ── 状态映射 ─────────────────────────────────────────── */
+const QWEN = {
+  connecting:['连接中','var(--warn)',1], ready:['就绪','var(--ok)',0],
+  listening:['聆听中','var(--infra)',1], thinking:['思考中','var(--warn)',1],
+  speaking:['说话中','var(--model)',1], error:['错误','var(--err)',0],
+  closed:['已关闭','var(--faint)',0], disconnected:['已断开','var(--err)',0],
+  no_api_key:['缺少密钥','var(--err)',0],
+};
+const CAM = { open:['正常','var(--ok)'], closed:['已关闭','var(--faint)'],
+              error:['错误','var(--err)'], stalled:['卡顿','var(--warn)'] };
+
+const status = {};
+function pill(text, color, pulse){ return `<span class="pill${pulse?' pulse':''}" style="--pc:${color}">${esc(text)}</span>`; }
+
+function renderStatus(){
+  // 哪块板的麦克风进模型（MR_MIC_SOURCE）。robot.mic_source 形如「机器人板·ES8311 麦克风」。
+  const micRole = String(status['robot.mic_source']||'').startsWith('机器人板') ? 'robot' : 'av';
+  $('kAv').textContent    = 'A/V 板'   + (micRole === 'av'    ? ' → 模型' : '');
+  $('kBoard').textContent = '机器人板' + (micRole === 'robot' ? ' → 模型' : '');
+  $('pillMic').lastChild.textContent = micRole === 'robot' ? ' ES8311' : ' USB 麦';
+
+  const rc = status['robot.connected'];
+  $('ledRobot').className = 'led' + (rc ? ' on' : '');
+
+  // 每块板一格。进模型那一路的活性看 robot.connected（3 秒没包就算掉线）；
+  // 另一块板没进流水线，证据是地址簿（机器人板每 5 秒一条 Pong）和旁路包率。
+  function boardPill(role){
+    if (rc && micRole === role) return pill(status['robot.peer'] || status['board.'+role] || '已连接', 'var(--ok)');
+    const ip = status['board.'+role] || status['sidecar.'+role+'_mic.peer']
+            || (role === 'robot' ? status['sidecar.robot_video.peer'] : null);
+    const pps = status['sidecar.'+role+'_mic.pps'];
+    return ip ? pill(`${ip}${pps ? '  ' + pps + ' pkt/s' : ''}`, 'var(--ok)')
+              : pill('未连接','var(--faint)');
+  }
+  $('tRobot').innerHTML = boardPill('av');
+  $('tBoard').innerHTML = boardPill('robot');
+
+  const q = QWEN[status['qwen.state']] || [status['qwen.state']||'—','var(--faint)',0];
+  $('tQwen').innerHTML = pill(q[0], q[1], q[2]);
+  $('ledQwen').className = 'led' + (status['qwen.state']==='error'||status['qwen.state']==='disconnected' ? ' off'
+    : status['qwen.state'] ? ' on' : '');
+
+  const c = CAM[status['camera.state']] || [status['camera.state']||'—','var(--faint)'];
+  $('ledCam').className = 'led' + (status['camera.state']==='open' ? ' on'
+    : status['camera.state']==='error' ? ' off' : status['camera.state']==='stalled' ? ' warn' : '');
+
+  $('tFrames').textContent = status['qwen.images_sent'] ?? 0;
+  $('tTx').textContent = status['robot.tx_kb'] ?? 0;
+
+  renderVoice();
+
+  const keys = Object.keys(status).sort();
+  $('statusBody').innerHTML = keys.map(k =>
+    `<tr><td class="k mono">${esc(k)}</td><td class="v mono num">${esc(status[k])}</td></tr>`).join('');
+}
+
+/* ── 语音处理开关：关闭后板子麦克风上行不进模型 ───────────── */
+function renderVoice(){
+  const on = status['voice.listening'] !== false;   // 默认开(未收到状态前也显示开)
+  const b = $('voiceBtn');
+  b.textContent = on ? '🎤 语音：开' : '🔇 语音：关';
+  b.className = 'iconbtn ' + (on ? 'on' : 'off');
+  b.title = on ? '语音处理已开启，点击关闭（机器人麦克风上行不再进模型）'
+               : '语音处理已关闭，点击开启';
+}
+$('voiceBtn').onclick = async () => {
+  const next = !(status['voice.listening'] !== false);   // 取反
+  $('voiceBtn').disabled = true;
+  try {
+    const r = await (await fetch('/api/voice', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({enabled: next})
+    })).json();
+    status['voice.listening'] = r.voice_listening;   // 即时反馈；WS 状态也会再确认
+    renderVoice();
+  } catch(e){ /* 失败忽略：WS 广播的状态会纠正按钮 */ }
+  finally { $('voiceBtn').disabled = false; }
+};
+renderVoice();
+
+/* ── 日志 ─────────────────────────────────────────────── */
+const SRC_COLOR = { qwen:'var(--model)', robot:'var(--audio)', camera:'var(--video)',
+  tool:'var(--tool)', web:'var(--infra)', app:'var(--infra)',
+  '用户':'var(--infra)', '机器人':'var(--model)' };
+let logCount = 0, srcFilter = '*', lvlOnly = false;
+const logEl = $('log');
+
+function lineVisible(el){
+  const okSrc = srcFilter === '*' || srcFilter.split(',').includes(el.dataset.src);
+  const okLvl = !lvlOnly || el.dataset.lvl !== 'info';
+  el.style.display = (okSrc && okLvl) ? '' : 'none';
+}
+function addLog(e){
+  const d = new Date(e.ts * 1000);
+  const div = document.createElement('div');
+  div.className = 'line ' + (e.level || 'info');
+  div.dataset.src = e.source || ''; div.dataset.lvl = e.level || 'info';
+  const sc = SRC_COLOR[e.source] || 'var(--muted)';
+  div.innerHTML = `<time class="mono num">${d.toTimeString().slice(0,8)}</time>`
+    + `<span class="src" style="--sc:${sc}">${esc(e.source||'')}</span>`
+    + `<span class="m">${esc(e.message)}</span>`;
+  lineVisible(div);
+  logEl.appendChild(div);
+  while (logEl.childElementCount > 2500) logEl.removeChild(logEl.firstChild);
+  logCount++; $('count').textContent = logCount + ' 条';
+  if ($('autoscroll').checked) logEl.scrollTop = logEl.scrollHeight;
+  else $('newBtn').classList.add('show');
+
+  if (e.source === '用户' || e.source === '机器人') addMsg(e);
+}
+
+/* 过滤器 */
+$('srcFilters').addEventListener('click', ev => {
+  const b = ev.target.closest('.chip'); if (!b) return;
+  if (b.dataset.lvl){ lvlOnly = !lvlOnly; b.classList.toggle('on', lvlOnly); }
+  else {
+    srcFilter = b.dataset.src;
+    for (const c of $('srcFilters').querySelectorAll('.chip[data-src]')) c.classList.toggle('on', c === b);
+  }
+  for (const el of logEl.children) lineVisible(el);
+});
+$('clearBtn').onclick = () => { logEl.innerHTML=''; logCount=0; $('count').textContent='0 条'; };
+$('newBtn').onclick = () => { logEl.scrollTop = logEl.scrollHeight; $('newBtn').classList.remove('show'); };
+logEl.addEventListener('scroll', () => {
+  if (logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40) $('newBtn').classList.remove('show');
+});
+
+/* ── 对话流 ───────────────────────────────────────────── */
+function addMsg(e){
+  const convo = $('convo');
+  const empty = convo.querySelector('.convo-empty'); if (empty) empty.remove();
+  const robot = e.source === '机器人';
+  const div = document.createElement('div');
+  div.className = 'msg' + (robot ? ' robot' : '');
+  div.style.setProperty('--mc', robot ? 'var(--model)' : 'var(--infra)');
+  const text = e.message.replace(/^🧑\s*|^🤖\s*/,'');
+  const t = new Date(e.ts*1000).toTimeString().slice(0,5);
+  div.innerHTML = `<span class="who">${robot?'机器人':'用户'} <time>${t}</time></span>`
+    + `<span class="bubble">${esc(text)}</span>`;
+  convo.appendChild(div);
+  while (convo.childElementCount > 60) convo.removeChild(convo.firstChild);
+  convo.scrollTop = convo.scrollHeight;
+}
+
+/* ── 摄像头预览：后端转发（/stream.mjpg，与送模型同一份帧）── */
+let camEnabled = false;
+function playCam(){
+  if (!camEnabled) return;
+  $('camImg').src = '/stream.mjpg?_=' + Date.now();
+  $('camImg').hidden = false; $('camOff').hidden = true; $('camStop').hidden = false;
+}
+function stopCam(msg){
+  $('camImg').src = ''; $('camImg').hidden = true;
+  $('camOff').hidden = false; $('camStop').hidden = true;
+  $('camPlay').hidden = !camEnabled;
+  if (msg) $('camMsg').textContent = msg;
+}
+$('camPlay').onclick = playCam;
+$('camStop').onclick = () => stopCam('预览已停止');
+$('camImg').onerror = () => { if (!$('camImg').hidden) stopCam('画面中断，点击重试'); };
+
+fetch('/config').then(r => r.json()).then(cfg => {
+  camEnabled = !!cfg.camera_enabled;
+  $('camInfo').textContent = camEnabled
+    ? `后端转发 · 满速抓流 · 预览 ${cfg.camera_preview_fps || 5} fps · 送模型 ${cfg.camera_fps || 1} fps`
+    : '摄像头未启用';
+  $('tFramesUnit').textContent = `帧 @${cfg.camera_fps || 1}fps`;
+  if (camEnabled) playCam();           // 走后端中转，多开页面也不占摄像头连接
+  else { $('camMsg').textContent = '摄像头未启用 (CAMERA_ENABLED=false)'; $('camPlay').hidden = true; }
+  if (cfg.qwen_model) $('modelTag').textContent = cfg.qwen_model + ' · pipecat';
+}).catch(()=>{});
+
+/* ── WebSocket ────────────────────────────────────────── */
+let ws;
+function setConn(on){
+  $('ledWs').className = 'led ' + (on ? 'on' : 'off');
+  $('wsText').textContent = on ? '已连接' : '重连中…';
+}
+function connect(){
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => setConn(true);
+  ws.onclose = () => { setConn(false); setTimeout(connect, 1500); };
+  ws.onerror = () => ws.close();
+  ws.onmessage = m => {
+    const e = JSON.parse(m.data);
+    if (e.kind === 'snapshot'){
+      Object.assign(status, e.status || {}); renderStatus();
+      logEl.innerHTML = ''; logCount = 0;
+      (e.logs || []).forEach(addLog);
+    } else if (e.kind === 'status'){ status[e.key] = e.value; renderStatus(); }
+    else if (e.kind === 'log'){ addLog(e); }
+  };
+}
+connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+# 训练权重 / checkpoint：723 MB，其中四个单文件 >100 MB —— 超过 GitHub 的单文件
+# 上限，而且它们是训练产物不是源码。物理上已经迁过来了（和 .venv、.env 一个待遇：
+# 本地能直接跑，但不进版本库）。要进版本库就上 git-lfs。
+weights/
+*.pt
+
+# 数据集和训练输出没有跟着搬（dataset 760 MB / runs 2.8 GB，见 README）
+#
+# 前面的 `/` 不能少：不加的话这条会匹配**任意层级**的 dataset/，把源码包
+# `bvp/dataset/`（build_dataset.py + frame_quality.py）也一起挡在版本库外面。
+# 那三个文件因此一直是"物理存在但没被跟踪"，被误删之后 git 一点忙都帮不上，
+# 只能从 D:\RAProject\camera_and_audio 的原件拷回来。runs/ 同理。
+/dataset/
+/runs/
+
+.venv/
+.venv-capture/
+__pycache__/
+*.pyc
+.pytest_cache/

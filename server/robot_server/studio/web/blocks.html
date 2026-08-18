@@ -1,0 +1,261 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>积木编程 · 拖出来的程序真的会跑</title>
+<style>
+:root{
+  --bg:#070b16; --panel:#111a33cc; --line:#22304f; --txt:#e8eefc; --dim:#8fa0c4;
+  --accent:#00e5ff; --accent2:#7c5cff; --ok:#37e39b; --warn:#ffcc44; --danger:#ff5c72;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--txt);
+  font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+.wrap{display:grid;grid-template-rows:auto 1fr;height:100vh}
+.top{display:flex;align-items:center;gap:10px;padding:9px 14px;flex-wrap:wrap;
+  border-bottom:1px solid var(--line);background:#08101fcc}
+.top h1{font-size:15px;margin:0;display:flex;align-items:center;gap:8px}
+.spacer{flex:1}
+button.btn{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#04121f;
+  font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer;font-size:13.5px}
+button.btn:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:#ffffff0d;border:1px solid var(--line);color:var(--txt);
+  padding:7px 12px;border-radius:10px;cursor:pointer;font-size:13px}
+button.ghost:hover{background:#ffffff18}
+button.ghost.danger{border-color:#5a2230;color:#ffb0bc}
+input,select{background:#0a1122;border:1px solid var(--line);color:var(--txt);
+  border-radius:9px;padding:7px 10px;font:inherit;outline:none}
+.badge{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--line);color:var(--dim)}
+.badge.ok{color:var(--ok);border-color:#1c5a44;background:#0e2a20}
+.badge.off{color:var(--warn);border-color:#5a4a1c;background:#2a230e}
+.badge.bad{color:var(--danger);border-color:#5a1c28;background:#2a0e14}
+.main{display:grid;grid-template-columns:1fr 330px;min-height:0}
+#canvas{min-width:0;position:relative}
+.side{border-left:1px solid var(--line);background:#080e1acc;display:grid;
+  grid-template-rows:auto auto 1fr;min-height:0}
+.side section{padding:11px 13px;border-bottom:1px solid var(--line);min-height:0;
+  display:flex;flex-direction:column}
+.side h2{font-size:11.5px;margin:0 0 8px;color:var(--dim);letter-spacing:1.3px;
+  text-transform:uppercase;font-weight:600}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--dim);font-size:12px}
+#runlog{overflow-y:auto;flex:1;font:12px/1.6 "Cascadia Code",Consolas,monospace;
+  color:#a9c7ff;display:flex;flex-direction:column;gap:1px}
+#runlog .l.hit{color:#fff}
+#runlog .l.err{color:var(--danger)}
+#runlog .t{color:#5f7099;margin-right:6px}
+#vars{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:12.5px;
+  max-height:110px;overflow:auto}
+#vars b{color:var(--dim);font-weight:500}
+#saved{overflow-y:auto;display:flex;flex-direction:column;gap:4px;max-height:150px}
+#saved button{text-align:left;background:#0a1122;border:1px solid var(--line);color:var(--txt);
+  border-radius:8px;padding:6px 9px;cursor:pointer;font-size:12.5px}
+#saved button:hover{border-color:var(--accent)}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:60;
+  background:#0d1730;border:1px solid var(--accent);color:#dff;padding:9px 15px;
+  border-radius:11px;opacity:0;transition:.25s;max-width:70vw}
+.toast.on{opacity:1}
+/* Blockly 的默认皮肤是亮的，跟这套深色打架 —— 只调外框，积木本身保持 Blockly 的配色
+   （那是几百万小孩认得的颜色，不该为了统一风格自创一套） */
+.blocklyToolboxDiv{background:#0c1526!important;border-right:1px solid var(--line)}
+.blocklyTreeLabel{color:#dbe6ff!important;font-family:inherit!important}
+.blocklyFlyoutBackground{fill:#0a1122;fill-opacity:.96}
+.blocklyMainBackground{stroke:none}
+.blocklySvg{background:#070b16!important}
+@media(max-width:900px){.main{grid-template-columns:1fr}.side{display:none}}
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>🧩 积木编程 <span class="badge" id="bStat">…</span></h1>
+    <button class="btn" id="bRun">▶ 运行</button>
+    <button class="ghost" id="bStop" disabled>■ 停</button>
+    <span class="muted">速度</span>
+    <input id="bSpeed" type="number" value="2" step="0.5" min="0.2" style="width:70px">
+    <span class="spacer"></span>
+    <input id="bName" placeholder="给程序起个名字" style="width:150px">
+    <button class="ghost" id="bSave">💾 保存</button>
+    <button class="ghost" id="bNew">＋ 新建</button>
+    <button class="ghost" id="bIR">{ } 看中间码</button>
+  </div>
+  <div class="main">
+    <div id="canvas"></div>
+    <aside class="side">
+      <section style="flex:0 0 auto">
+        <h2>让 AI 帮忙搭</h2>
+        <div class="row">
+          <input id="aiText" placeholder="比如：转三圈，每圈换个表情" style="flex:1;min-width:120px">
+          <button class="ghost" id="aiGo">✨ 生成</button>
+        </div>
+        <div class="muted" style="margin-top:6px">生成的是同一份中间码，会直接摆成积木 ——
+          可以接着改，不是只能看。</div>
+      </section>
+      <section style="flex:0 0 auto">
+        <h2>我存过的程序</h2>
+        <div id="saved"><div class="muted">还没有</div></div>
+        <div class="row" style="margin-top:7px">
+          <button class="ghost" id="bReload">↻ 刷新</button>
+          <button class="ghost danger" id="bDel">删掉这个</button>
+        </div>
+      </section>
+      <section style="flex:1 1 auto;min-height:120px">
+        <h2>运行中 <span class="badge" id="bSteps">0 步</span></h2>
+        <div id="vars"></div>
+        <div id="runlog" style="margin-top:8px"></div>
+      </section>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="/vendor/blockly/blockly.min.js"></script>
+<script src="/vendor/blockly/zh-hans.js"></script>
+<!-- 调色板：Blockly 11 起不在核心里了，得单带这个插件（blocks_ir.js 里注册） -->
+<script src="/vendor/blockly/field-colour.js"></script>
+<script src="/blocks_ir.js"></script>
+<script>
+/* Blockly 自托管在 /vendor/blockly（1.1 MB）而不是走 CDN：现场很可能没网，
+   而"积木编程"是要当着人演的那一页。 */
+const $=id=>document.getElementById(id);
+const setName=n=>{ if(n) $('bName').value=n; };
+const toast=(m,bad)=>{const t=$('toast');t.textContent=m;
+  t.style.borderColor=bad?'var(--danger)':'var(--accent)';
+  t.classList.add('on');clearTimeout(t._);t._=setTimeout(()=>t.classList.remove('on'),2600);};
+const api=async(p,b)=>{const o=b===undefined?{}:{method:'POST',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify(b)};
+  const r=await fetch(p,o);return r.json().catch(()=>({ok:false,error:'返回的不是 JSON'}));};
+let META={faces:[],sequences:[],joints:[],games:[],pages:[]}, ws=null, running=false;
+
+/* 积木 ⇄ RobotIR 的转换搬到了 /blocks_ir.js（那份不碰 DOM，能在 Node 里单独测）。
+   这里只剩"页面怎么用它"。 */
+
+/* ══ 5. 跑起来 ══ */
+let WS=null;
+function log(msg,cls){
+  const box=$('runlog'), d=document.createElement('div');
+  d.className='l '+(cls||'');
+  d.innerHTML=`<span class="t">${new Date().toLocaleTimeString('zh-CN',{hour12:false})}</span>`
+    +esc(msg);
+  box.appendChild(d); while(box.children.length>200)box.firstChild.remove();
+  box.scrollTop=box.scrollHeight;
+}
+const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function showVars(v){
+  const rows=Object.entries(v||{});
+  $('vars').innerHTML=rows.length?rows.map(([k,x])=>
+    `<b>${esc(k)}</b><span>${esc(typeof x==='number'&&Number.isInteger(x)?x:x)}</span>`).join('')
+    :'<b class="muted">（还没有变量）</b>';
+}
+$('bRun').onclick=()=>{
+  if(running)return;
+  let doc;
+  try{ doc=irFromWorkspace(WS, $('bName').value); }
+  catch(e){ toast(e.message,true); log('✗ '+e.message,'err'); return; }
+  if(!doc.program.length){ toast('画布上还没有积木',true); return; }
+  $('runlog').innerHTML=''; showVars({}); $('bSteps').textContent='0 步';
+  const proto=location.protocol==='https:'?'wss':'ws';
+  ws=new WebSocket(`${proto}://${location.host}/api/run/ws`);
+  ws.onopen=()=>{ running=true; $('bRun').disabled=true; $('bStop').disabled=false;
+    $('bStat').textContent='运行中'; $('bStat').className='badge ok';
+    log(`▶ 开始跑：${doc.program.length} 个顶层积木`);
+    ws.send(JSON.stringify({ir:doc, speed:+$('bSpeed').value||2})); };
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.type==='step'){
+      $('bSteps').textContent=($('runlog').children.length)+' 步';
+      log(`${m.op} — ${m.note||''}`,'hit'); if(m.vars)showVars(m.vars);
+    } else if(m.type==='run_done'){
+      log(m.ok?`✅ 跑完了，共 ${m.steps} 步`:`✗ ${m.error}`, m.ok?'':'err');
+      if(!m.ok)toast(m.error,true);
+      stop();
+    }
+  };
+  ws.onclose=stop; ws.onerror=()=>log('✗ 连接断了','err');
+};
+function stop(){ running=false; $('bRun').disabled=false; $('bStop').disabled=true;
+  $('bStat').textContent='就绪'; $('bStat').className='badge'; }
+$('bStop').onclick=()=>{ if(ws)ws.close(); log('■ 已停止'); };
+
+/* ══ 6. 存 / 取 / AI ══ */
+$('bIR').onclick=()=>{
+  try{ const doc=irFromWorkspace(WS, $('bName').value);
+    log('中间码：'+JSON.stringify(doc.program));
+    toast(`这段程序 = ${JSON.stringify(doc.program).length} 字节的 RobotIR`);
+  }catch(e){ toast(e.message,true); }
+};
+$('bNew').onclick=()=>{ WS.clear(); $('bName').value=''; toast('新建了一张空画布'); };
+$('bSave').onclick=async()=>{
+  const name=$('bName').value.trim();
+  if(!name)return toast('先给程序起个名字',true);
+  let doc; try{ doc=irFromWorkspace(WS, $('bName').value); }catch(e){ return toast(e.message,true); }
+  const r=await api('/api/programs/save',{name, ir:doc,
+    blocks:Blockly.serialization.workspaces.save(WS)});
+  if(!r.ok)return toast(r.error||'保存失败',true);
+  toast(`已保存「${r.name}」（${r.blocks} 个积木）`); listPrograms();
+};
+$('bDel').onclick=async()=>{
+  const name=$('bName').value.trim(); if(!name)return;
+  if(!confirm(`真的删掉「${name}」？`))return;
+  const r=await api('/api/programs/delete',{name});
+  if(r.ok){toast('删掉了');listPrograms();}else toast(r.error||'删不掉',true);
+};
+$('bReload').onclick=()=>listPrograms();
+async function listPrograms(){
+  const r=await api('/api/programs/list');
+  const box=$('saved'); const rows=r.programs||[];
+  box.innerHTML=rows.length?'':'<div class="muted">还没有</div>';
+  rows.forEach(p=>{
+    const b=document.createElement('button');
+    b.textContent=`${p.name} · ${p.blocks} 个积木`;
+    b.onclick=()=>openProgram(p.name);
+    box.appendChild(b);
+  });
+}
+async function openProgram(name){
+  const r=await api('/api/programs/load?name='+encodeURIComponent(name));
+  if(!r.ok)return toast(r.error||'打开失败',true);
+  $('bName').value=r.name;
+  /* 优先用画布快照：那才是孩子摆的样子。没有才从 IR 摆回去（位置会被重排）。 */
+  if(r.blocks){ Blockly.serialization.workspaces.load(r.blocks, WS); }
+  else if(r.ir){ setName(loadIR(WS, r.ir)); }
+  toast(`打开了「${r.name}」`);
+}
+$('aiGo').onclick=async()=>{
+  const text=$('aiText').value.trim(); if(!text)return;
+  const btn=$('aiGo'); btn.disabled=true; btn.textContent='想…';
+  try{
+    let current=null; try{ current=irFromWorkspace(WS, $('bName').value); }catch(e){ /* 画布有问题就当从零开始 */ }
+    const r=await api('/api/ai',{text, ir:current});
+    if(!r.ok&&!r.ir)return toast(r.error||'生成失败',true);
+    setName(loadIR(WS, r.ir||r));
+    log(`✨ AI ${r.engine==='heuristic'?'（本地兜底）':''}搭好了，可以接着改`);
+    toast('搭好了 —— 积木都在画布上，随便改');
+  } finally { btn.disabled=false; btn.textContent='✨ 生成'; }
+};
+
+/* 外层（语音编程页）把生成好的 RobotIR 递进来 —— 同一份中间码，直接摆成积木 */
+window.addEventListener('message',e=>{
+  if(e.data&&e.data.loadIR){
+    try{ setName(loadIR(WS, e.data.loadIR)); toast('语音编程的程序已经摆成积木了，随便改'); }
+    catch(err){ toast('摆不出来：'+err.message,true); }
+  }
+});
+
+/* ══ 7. 启动 ══ */
+(async function boot(){
+  META=await api('/api/blocks/meta');
+  $('bStat').textContent=META.board_ready?'板子在线':'没有板子（照样能跑，只是不动）';
+  $('bStat').className='badge '+(META.board_ready?'ok':'off');
+  setMeta(META);
+  defineBlocks();
+  WS=Blockly.inject('canvas',{
+    toolbox:toolbox(), trashcan:true, renderer:'zelos',   /* zelos = 圆头积木，最像 Scratch */
+    zoom:{controls:true,wheel:true,startScale:0.9,minScale:0.4,maxScale:2},
+    grid:{spacing:24,length:3,colour:'#18233d',snap:true},
+    move:{scrollbars:true,drag:true,wheel:true},
+  });
+  showVars({});
+  listPrograms();
+  log('把左边的积木拖过来拼起来，然后点「运行」');
+  if(window.parent!==window) window.parent.postMessage({blocksReady:true},'*');
+})();
+</script>

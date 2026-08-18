@@ -1,0 +1,457 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>使用说明书 · 机器人 Studio</title>
+<!--
+  写给"第一次见到这套东西的人"——目标读者是高一高二的学生：会用电脑、没碰过机器人、
+  不知道什么是中间码。所以这一页的规矩是：
+
+  * 每个名词第一次出现就地解释，不往后推；
+  * 每一步都写「会看到什么」和「没看到怎么办」——照着做而看不到预期结果，是新手
+    最容易卡死的地方，而那时候他不知道是自己做错了还是本来就这样；
+  * 不吹。做到哪儿写到哪儿，没验过的写"没验过"。
+
+  纯静态，不请求任何接口 —— 断网、服务没起来的时候也要能看。
+-->
+<style>
+:root{
+  --bg:#070b16; --panel:#111a33cc; --panel2:#0d1428; --line:#22304f;
+  --txt:#e8eefc; --dim:#8fa0c4; --accent:#00e5ff; --accent2:#7c5cff;
+  --ok:#37e39b; --warn:#ffcc44; --danger:#ff5c72;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:
+    radial-gradient(1100px 500px at 85% -8%, #182a5533, transparent),
+    radial-gradient(800px 460px at -8% 6%, #3a1c6633, transparent),
+    var(--bg);
+  color:var(--txt); font:15px/1.72 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font:13px/1.5 "Cascadia Code",Consolas,monospace;background:#0a122a;
+  border:1px solid #1c2a48;border-radius:5px;padding:1px 6px;color:#9fe8ff}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:30px;
+  max-width:1180px;margin:0 auto;padding:26px 26px 90px}
+@media(max-width:980px){.wrap{grid-template-columns:1fr}.toc{display:none}}
+/* ── 右侧目录 ── */
+.toc{position:sticky;top:26px;align-self:start;font-size:13px}
+.toc b{display:block;color:var(--dim);font-size:11px;letter-spacing:1px;margin-bottom:10px}
+.toc a{display:block;color:var(--dim);padding:6px 10px;border-radius:8px;border-left:2px solid transparent}
+.toc a:hover{background:#ffffff08;color:var(--txt);text-decoration:none}
+.toc a.on{color:#fff;background:linear-gradient(90deg,#00e5ff1a,transparent);border-left-color:var(--accent)}
+/* ── 版式 ── */
+h1{font-size:27px;margin:0 0 6px;letter-spacing:.4px}
+.lede{color:var(--dim);margin:0 0 8px;font-size:15px}
+h2{font-size:19px;margin:44px 0 14px;padding-top:10px;display:flex;align-items:center;gap:10px;
+  scroll-margin-top:20px}
+h2 .n{width:26px;height:26px;flex:0 0 26px;border-radius:8px;display:grid;place-items:center;
+  font-size:13px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121f;font-weight:700}
+h3{font-size:15px;margin:24px 0 8px}
+p{margin:0 0 12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:17px 19px;
+  backdrop-filter:blur(8px);margin-bottom:14px}
+.muted{color:var(--dim)}
+.note{border-left:3px solid var(--accent);background:#00e5ff0e;padding:11px 15px;border-radius:0 10px 10px 0;
+  margin:14px 0;color:#cfe6f5;font-size:14px}
+.warn{border-left-color:var(--warn);background:#ffcc4410;color:#f0e2bd}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:6px 0 14px}
+th,td{text-align:left;padding:9px 11px;border-bottom:1px solid #1b2742;vertical-align:top}
+th{color:var(--dim);font-weight:600;font-size:12px;letter-spacing:.6px;text-transform:uppercase}
+tbody tr:hover{background:#ffffff05}
+td b{color:#fff}
+/* ── 步骤 ── */
+.step{display:grid;grid-template-columns:34px 1fr;gap:14px;margin-bottom:6px}
+.step .no{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-weight:700;
+  background:#7c5cff22;border:1px solid #4a3a8a;color:#c9bcff;font-size:14px}
+.step h4{margin:3px 0 6px;font-size:15px}
+pre{background:#080f22;border:1px solid #1c2a48;border-radius:10px;padding:12px 14px;overflow:auto;
+  font:13px/1.65 "Cascadia Code",Consolas,monospace;color:#c8d8f5;margin:8px 0}
+pre .c{color:#5f7099}
+.see{font-size:13.5px;color:var(--ok);margin:2px 0}
+.see::before{content:"✓ 会看到：";color:var(--ok);opacity:.75}
+.oops{font-size:13.5px;color:var(--warn);margin:2px 0 10px}
+.oops::before{content:"✗ 没看到：";color:var(--warn);opacity:.8}
+/* ── 页面速查 ── */
+.pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(268px,1fr));gap:13px}
+.pg{background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:14px 15px}
+.pg h4{margin:0 0 7px;font-size:14.5px;display:flex;align-items:center;gap:7px}
+.pg p{font-size:13.5px;margin:0 0 8px;color:#c3d0ea}
+.pg dl{margin:0;font-size:12.5px;color:var(--dim)}
+.pg dt{color:#7f8fb3;margin-top:6px;font-size:11px;letter-spacing:.5px}
+.pg dd{margin:1px 0 0;color:#b9c6e2}
+/* ── 时间轴 ── */
+.tl{position:relative;padding-left:22px}
+.tl::before{content:"";position:absolute;left:6px;top:6px;bottom:6px;width:2px;
+  background:linear-gradient(180deg,var(--accent),var(--accent2))}
+.tl .t{position:relative;margin-bottom:16px}
+.tl .t::before{content:"";position:absolute;left:-20px;top:7px;width:10px;height:10px;border-radius:50%;
+  background:var(--bg);border:2px solid var(--accent)}
+.tl .t b{display:block;font-size:14px}
+.tl .t .m{font-size:11.5px;color:var(--accent);letter-spacing:.6px}
+.tl .t p{font-size:13.5px;color:var(--dim);margin:2px 0 0}
+.foot{margin-top:52px;padding-top:18px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
+</style>
+
+<div class="wrap">
+<main>
+
+<h1>使用说明书 📖</h1>
+<p class="lede">写给第一次见到这套东西的人。读完你应该能：自己把它跑起来、知道每一页在干什么、
+坏了知道从哪儿开始查。不需要先懂机器人，也不需要先懂 AI。</p>
+<p class="lede">整份都在本机，断网也能看。</p>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s1"><span class="n">1</span>这是什么</h2>
+
+<div class="card">
+<p>一句话：<b>一台电脑 + 两块巴掌大的板子 + 一个网页</b>，合起来是一个能听你说话、能看见东西、
+能动起来的机器人；网页是它的"控制台"，你在上面能看见它体内每一层正在干什么。</p>
+<p class="muted">两块板子都是 <b>ESP32-S3</b>（一种很小的电脑芯片，跑的是我们自己写的 Rust 固件）。
+它们不做"思考"——听懂、看懂、想出动作这些事都在电脑上做，板子负责<b>采集</b>和<b>执行</b>。</p>
+</div>
+
+<svg viewBox="0 0 980 300" style="width:100%;height:auto;margin:6px 0 4px">
+  <defs>
+    <marker id="ar" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#00e5ff"/></marker>
+    <marker id="ar2" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#7c5cff"/></marker>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#00e5ff22"/><stop offset="1" stop-color="#7c5cff22"/></linearGradient>
+  </defs>
+  <style>
+    .bx{fill:url(#g1);stroke:#2f4a7a;stroke-width:1.2;rx:12}
+    .tt{fill:#e8eefc;font:600 14px "Segoe UI",sans-serif}
+    .sm{fill:#8fa0c4;font:11.5px "Segoe UI",sans-serif}
+    .lb{fill:#00e5ff;font:11px "Cascadia Code",monospace}
+    .lb2{fill:#9d86ff;font:11px "Cascadia Code",monospace}
+  </style>
+  <!-- 板子 -->
+  <rect class="bx" x="8" y="28" width="215" height="98"/>
+  <text class="tt" x="24" y="54">🤖 机器人板</text>
+  <text class="sm" x="24" y="76">舵机（动作）· 肚子上那块屏</text>
+  <text class="sm" x="24" y="94">（表情 / 小游戏）</text>
+  <text class="sm" x="24" y="112">麦克风 + 喇叭 · 板上回声消除</text>
+  <rect class="bx" x="8" y="160" width="215" height="80"/>
+  <text class="tt" x="24" y="186">🎥 A/V 板</text>
+  <text class="sm" x="24" y="208">USB 摄像头 + USB 麦克风</text>
+  <text class="sm" x="24" y="226">（ESP32-S3 当 USB 主机用）</text>
+  <!-- 电脑 -->
+  <rect class="bx" x="380" y="20" width="250" height="250"/>
+  <text class="tt" x="398" y="48">💻 这台电脑</text>
+  <text class="sm" x="398" y="74">音视频流水线（pipecat）</text>
+  <text class="sm" x="398" y="96">语音大模型 · 编程大模型</text>
+  <text class="sm" x="398" y="118">YOLO 目标检测 / 训练</text>
+  <text class="sm" x="398" y="140">MuJoCo 物理仿真</text>
+  <text class="sm" x="398" y="162">RobotIR 解析与执行</text>
+  <text class="sm" x="398" y="190">网页服务 :8082 / :8083</text>
+  <!-- 浏览器 -->
+  <rect class="bx" x="786" y="60" width="186" height="140"/>
+  <text class="tt" x="804" y="88">🌐 浏览器</text>
+  <text class="sm" x="804" y="112">学生端 :8082</text>
+  <text class="sm" x="804" y="132">（你现在看的这个）</text>
+  <text class="sm" x="804" y="158">家长中心 :8083</text>
+  <text class="sm" x="804" y="182" style="fill:#8fa0c4">同一个局域网都能开</text>
+  <!-- 箭头 -->
+  <path d="M226,74 L376,74" stroke="#00e5ff" stroke-width="1.4" marker-end="url(#ar)"/>
+  <text class="lb" x="243" y="66">麦克风 udp/8016</text>
+  <path d="M226,198 L376,152" stroke="#00e5ff" stroke-width="1.4" marker-end="url(#ar)"/>
+  <text class="lb" x="240" y="170">画面 udp/8005</text>
+  <text class="lb" x="240" y="222">麦克风 udp/8006</text>
+  <path d="M376,246 L226,246" stroke="#7c5cff" stroke-width="1.4" marker-end="url(#ar2)"/>
+  <text class="lb2" x="246" y="240">控制下发 / 回读 udp/2233</text>
+  <path d="M633,130 L782,130" stroke="#00e5ff" stroke-width="1.4" marker-end="url(#ar)"/>
+  <text class="lb" x="660" y="122">HTTP + WebSocket</text>
+</svg>
+<p class="muted" style="font-size:13px">这些端口号不用背。记住方向就行：<b>板子往电脑推</b>（声音、画面），
+<b>电脑往板子发</b>（动作、表情、放音）。</p>
+
+<h3>为什么是两块板</h3>
+<p>一块管"身体"（舵机、屏幕、喇叭），一块管"眼睛耳朵"（USB 摄像头和麦克风）。分开是因为
+接 USB 摄像头这件事要把芯片当 <b>USB 主机</b>用，会占掉调试用的那个口，且很吃内存；
+把它单独放一块板上，身体那块就不受影响。</p>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s2"><span class="n">2</span>十分钟跑通一遍</h2>
+<p>下面这套<b>不需要有板子</b>——板子被整个"演"出来了（叫 mock 板子，跑在本机上，
+说的是和真板子一模一样的协议）。有真板子的话看第 4 步。</p>
+
+<div class="card">
+  <div class="step"><div class="no">1</div><div>
+    <h4>装依赖</h4>
+    <pre>cd server
+uv sync                          <span class="c"># 第一次会下不少东西，几分钟</span></pre>
+    <p class="muted" style="font-size:13.5px"><code>uv</code> 是 Python 的包管理器。没有的话装它，
+    别用系统 <code>pip</code>——这个工程锁了版本，混用容易装出跑不起来的组合。</p>
+  </div></div>
+
+  <div class="step"><div class="no">2</div><div>
+    <h4>没有板子：一条命令把整套演起来</h4>
+    <pre>uv run python offline_demo.py</pre>
+    <p class="see">终端里两块 mock 板子上线，网页服务起在 <code>http://127.0.0.1:8082</code></p>
+    <p class="oops">多半是 8082 被别的程序占了。换个口再来（换端口的环境变量是 <code>STUDIO_PORT</code>，
+      两种终端写法不一样）：</p>
+    <pre><span class="c"># PowerShell（Windows 默认那个）</span>
+$env:STUDIO_PORT=8090; uv run python offline_demo.py
+
+<span class="c"># bash / zsh（Linux、macOS、Git Bash）</span>
+STUDIO_PORT=8090 uv run python offline_demo.py</pre>
+  </div></div>
+
+  <div class="step"><div class="no">3</div><div>
+    <h4>打开网页，先看三样</h4>
+    <p class="muted" style="font-size:13.5px">浏览器开 <code>http://127.0.0.1:8082</code>：</p>
+    <p class="see">「概览」右边那块有画面在动（mock 摄像头画的是一个来回弹的球）</p>
+    <p class="see">「教学可视化」里的流程图有节点在一亮一亮</p>
+    <p class="see">「积木编程」能拖出积木、点▶能跑</p>
+    <p class="oops">页面白屏或某块不动，按 <code>F12</code> 打开控制台看红色报错——最常见的是某个
+      文件 404（服务没起全）。</p>
+  </div></div>
+
+  <div class="step"><div class="no">4</div><div>
+    <h4>有真板子的话</h4>
+    <p class="muted" style="font-size:13.5px">板子上电，确认和电脑在<b>同一个局域网</b>（板子会自己找电脑），
+      然后不要用上面那条命令，用：</p>
+    <pre>uv run robot-server</pre>
+    <p class="see">终端打印板子的地址；概览页摄像头徽章变绿</p>
+    <p class="oops">板子没找到电脑。先确认在同一个 Wi-Fi，再看板子串口日志。
+      <b>mock 板子和真板子不要同时开</b>——两边都在报到，电脑的地址簿会来回跳。</p>
+  </div></div>
+
+  <div class="step"><div class="no">5</div><div>
+    <h4>确认「一切没坏」</h4>
+    <pre>uv run python run_all_tests.py        <span class="c"># 全套，不需要板子</span>
+uv run python run_all_tests.py --list <span class="c"># 有哪些用例、各自覆盖什么</span></pre>
+    <p class="see">一行一个用例，最后一行是总数和耗时，全绿</p>
+    <p class="oops">红的那一行会写清是哪一份、错在哪。这套用例的设计目标就是
+      <b>把"服务端全绿、现场却不对"的那类问题也拦下来</b>，所以它红了通常是真的坏了。</p>
+  </div></div>
+</div>
+
+<div class="note">改了代码想验证？先跑 <code>run_all_tests.py</code>。整套约四分钟
+（其中「真训一次 YOLO」和「数字孪生渲染」两条最慢），比在浏览器里点半天可靠得多。
+只想验某一块就 <code>--only 名字</code>。</div>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s3"><span class="n">3</span>每一页是干什么的</h2>
+<p>左边导航从上到下，大致就是"从会说话，到会动，到会看，到会学"的顺序。</p>
+
+<div class="pages">
+  <div class="pg"><h4>🎙️ 语音编程</h4>
+    <p>对着麦克风说一句"向前走两步然后招手"，模型听懂，变成一段程序，机器人执行。</p>
+    <dl><dt>你能动什么</dt><dd>说话；也可以直接打字</dd>
+    <dt>成功长什么样</dt><dd>下面出现一段可读的程序，机器人跟着动</dd>
+    <dt>背后</dt><dd>语音模型只负责"听懂 + 生成程序"，<b>执行完全在本机</b></dd></dl></div>
+
+  <div class="pg"><h4>🧩 积木编程</h4>
+    <p>拖积木拼程序（用的是 Blockly，很多编程课上见过的那种）。拼好点▶，机器人照做。</p>
+    <dl><dt>你能动什么</dt><dd>拖、改数字、存/读、让 AI 帮你生成</dd>
+    <dt>成功长什么样</dt><dd>跑的时候当前那块积木会高亮，变量的值实时显示</dd>
+    <dt>背后</dt><dd>积木 → <b>RobotIR</b> → 执行。见下面第 5 节</dd></dl></div>
+
+  <div class="pg"><h4>👁️ 视觉认知</h4>
+    <p>把东西举到摄像头前，让模型说出这是什么。</p>
+    <dl><dt>成功长什么样</dt><dd>回一句自然语言的描述</dd>
+    <dt>背后</dt><dd>这一路走的是大模型，认得广但慢；下面那个 YOLO 反过来</dd></dl></div>
+
+  <div class="pg"><h4>🧠 YOLO 部署</h4>
+    <p>挑一个训练好的模型加载进来，实时在画面上框出它认得的东西。</p>
+    <dl><dt>你能动什么</dt><dd>选权重、点「加载」、调置信度阈值</dd>
+    <dt>成功长什么样</dt><dd>画面上出现框和名字，帧率还跟得上</dd>
+    <dt>注意</dt><dd><b>点了「加载」才真的载入显存</b>——没人看的时候不占 GPU</dd></dl></div>
+
+  <div class="pg"><h4>🎯 点选跟踪</h4>
+    <p>在画面上<b>点一下</b>某个东西，它自动被框出来，然后一直跟着；跟丢了会说跟丢了。</p>
+    <dl><dt>你能动什么</dt><dd>点选、停止、把跟踪过程攒成数据集</dd>
+    <dt>成功长什么样</dt><dd>框跟着物体走；东西移出画面时它<b>承认跟丢</b>而不是乱框</dd>
+    <dt>背后</dt><dd>点 → 分割成框 → 跟踪器跟 + 用颜色分布检查"框里还是不是它"</dd></dl></div>
+
+  <div class="pg"><h4>🤖 动作库 / 🎬 动作编排</h4>
+    <p>现成的整段动作（走路、招手…）；编排页把它们串成一套演出。</p>
+    <dl><dt>成功长什么样</dt><dd>点一下，机器人（或孪生里的模型）真的走完那一段</dd></dl></div>
+
+  <div class="pg"><h4>🎞️ K 帧编排</h4>
+    <p>像做动画一样：在时间轴上摆几个关键姿势，中间由程序补出来。</p>
+    <dl><dt>你能动什么</dt><dd>加/删关键帧、拖时间、一键平滑、预览、下发</dd>
+    <dt>背后</dt><dd>平滑用的是<b>高斯过程回归</b>拟合——不是简单连直线，所以过渡不会一顿一顿</dd></dl></div>
+
+  <div class="pg"><h4>🧬 数字孪生</h4>
+    <p>屏幕上有一个和真机器人同样结构的 3D 模型，真舵机转，它跟着转。</p>
+    <dl><dt>成功长什么样</dt><dd>手动掰一下真机器人的关节，屏幕里同步动</dd>
+    <dt>注意</dt><dd>渲染吃显卡，所以<b>进这一页才启动</b>，离开就停</dd></dl></div>
+
+  <div class="pg"><h4>🎯 模型微调</h4>
+    <p>拿「点选跟踪」攒下来的图，<b>真的训练</b>一个属于你自己的检测模型。</p>
+    <dl><dt>成功长什么样</dt><dd>损失曲线往下掉、mAP 往上走；结束后能在「YOLO 部署」里选到它</dd>
+    <dt>注意</dt><dd>图太少（几十张以下）训出来的东西不好使——页面会直说，不会假装成功</dd></dl></div>
+
+  <div class="pg"><h4>🧠 教学可视化</h4>
+    <p><b>这一页是这套东西最想给你看的。</b>它把系统分成五层画成流程图，
+      正在执行的那个节点会实时亮起来。</p>
+    <dl><dt>怎么看</dt><dd>最下面是板载固件，往上依次是传输、感知、决策，最上面是应用与教学</dd>
+    <dt>成功长什么样</dt><dd>你在别的页面点一下，回到这里能看到刚才那条路径亮过</dd></dl></div>
+
+  <div class="pg"><h4>📊 评价报告</h4>
+    <p>把一段时间的互动汇总成一份给家长看的报告。</p>
+    <dl><dt>成功长什么样</dt><dd>生成一份带数据的文字报告，能存能翻</dd></dl></div>
+</div>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s4"><span class="n">4</span>一堂课怎么上（40 分钟）</h2>
+<p>给带课的人：这是一条实际可走的路线，每一段都有"看得见的结果"，不需要讲原理才有效果。</p>
+<div class="card tl">
+  <div class="t"><span class="m">0 – 5 分钟</span><b>它是什么</b>
+    <p>放第 1 节那张图。只讲一件事：<b>板子负责采集和执行，思考在电脑上</b>。</p></div>
+  <div class="t"><span class="m">5 – 12 分钟</span><b>说一句话，它就动</b>
+    <p>「语音编程」现场演一次。让学生自己想一句指令。这一段的目的是建立"它是活的"。</p></div>
+  <div class="t"><span class="m">12 – 22 分钟</span><b>自己搭一段程序</b>
+    <p>「积木编程」，让每个人拼出一段带<b>循环</b>和<b>判断</b>的程序。这是整堂课学生动手最久的一段。</p></div>
+  <div class="t"><span class="m">22 – 30 分钟</span><b>让它认识一个新东西</b>
+    <p>「点选跟踪」点一个物体 → 攒数据 → 「模型微调」跑起来。讲清楚一句话：
+      <b>模型不是写出来的，是拿例子学出来的</b>。训练要等，这段时间正好讲下一节。</p></div>
+  <div class="t"><span class="m">30 – 36 分钟</span><b>先在仿真里试</b>
+    <p>「数字孪生」+「K 帧编排」。为什么工程上要先仿真：动作写错了，真舵机会撞坏，仿真不会。</p></div>
+  <div class="t"><span class="m">36 – 40 分钟</span><b>回看刚才发生了什么</b>
+    <p>回到「教学可视化」，对着流程图复盘：刚才说的那句话，是怎么一层层走下来变成动作的。</p></div>
+</div>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s5"><span class="n">5</span>RobotIR：所有编程方式最后都变成它</h2>
+<div class="card">
+<p>语音编程、积木编程、AI 生成——三条路，最后都会变成<b>同一种东西</b>，叫 RobotIR
+（IR = intermediate representation，中间表示）。它长这样：</p>
+<pre>{"version": 2, "program": [
+  {"op": "set",  "name": "圈数", "value": 3},
+  {"op": "while", "cond": {"expr": "compare", "op": "&gt;",
+                           "a": {"expr": "var", "name": "圈数"}, "b": 0},
+   "body": [
+     {"op": "say", "text": "还剩几圈"},
+     {"op": "change", "name": "圈数", "by": -1}]}
+]}</pre>
+<p>就是一段 JSON。<b>为什么中间要多这么一层</b>，而不是让 AI 直接生成代码去跑：</p>
+<table>
+<tr><th>好处</th><th>说明</th></tr>
+<tr><td><b>安全</b></td><td>它不是代码，是<b>数据</b>。本机有个解释器一条条读着执行，
+  程序里出现没见过的指令就直接拒绝——不存在"模型生成了一句危险代码然后被执行"这回事。</td></tr>
+<tr><td><b>三条路互通</b></td><td>语音说出来的程序能摆回积木里让你改；积木拼的能存下来给 AI 改写。</td></tr>
+<tr><td><b>看得见</b></td><td>执行时每走一条都能报出来，所以积木才能高亮当前那块。</td></tr>
+<tr><td><b>跑不飞</b></td><td>循环圈数、总步数、嵌套深度都有上限。「一直重复」在演示时最多转 200 圈。</td></tr>
+</table>
+<p class="muted">积木和 IR 之间是<b>双向</b>的，而且有一条测试专门盯着"来回转一遍必须一模一样"。
+这条测试真抓到过东西：取余运算 <code>%</code> 在写回积木时曾经悄悄变成了加号——程序照跑，
+结果不对，一声不吭。</p>
+</div>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s6"><span class="n">6</span>名词表</h2>
+<table>
+<tr><th>名词</th><th>人话</th></tr>
+<tr><td><b>RobotIR</b></td><td>上面第 5 节。所有编程方式的统一"中间码"。</td></tr>
+<tr><td><b>Blockly</b></td><td>Google 做的拖积木编程库，Scratch 那种界面。这里是<b>自己托管</b>的，不连外网。</td></tr>
+<tr><td><b>K 帧（关键帧）</b></td><td>做动画的办法：只摆几个关键姿势，中间的由程序算出来。</td></tr>
+<tr><td><b>GPR（高斯过程回归）</b></td><td>一种拟合方法。这里用来把关键帧之间的过渡算得顺滑，
+  顺带告诉你"这一段它有多确定"。</td></tr>
+<tr><td><b>YOLO</b></td><td>一类实时目标检测模型：给一张图，框出里面有什么、在哪儿。快是它的卖点。</td></tr>
+<tr><td><b>mAP</b></td><td>检测模型的成绩单，0～1，越高越好。<code>mAP50</code> 是判定宽松些的那档。</td></tr>
+<tr><td><b>微调 (fine-tune)</b></td><td>不从零训，拿一个已经会看图的模型，用你自己的几十张图接着教。</td></tr>
+<tr><td><b>MuJoCo</b></td><td>物理仿真引擎。屏幕里那个会动的机器人模型就是它算的。</td></tr>
+<tr><td><b>AEC（回声消除）</b></td><td>让机器人别把自己喇叭放出来的声音当成"有人在说话"。
+  没有它，它会自己打断自己、自问自答。</td></tr>
+<tr><td><b>PSRAM</b></td><td>板子上的外挂内存。回声消除要占一块，所以某些引脚不能乱占。</td></tr>
+<tr><td><b>MR v1</b></td><td>两块板和电脑之间自己定的一套小协议，走 UDP。每包前 12 个字节是包头。</td></tr>
+<tr><td><b>mock 板子</b></td><td>用软件把板子"演"出来：说一样的协议、发一样的数据。
+  没有硬件时整套流程照样能跑通、能测。</td></tr>
+<tr><td><b>pipecat</b></td><td>串音视频流水线的框架。"收麦克风 → 送模型 → 放喇叭"这条链子由它串。</td></tr>
+</table>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s7"><span class="n">7</span>出问题了看这里</h2>
+<table>
+<tr><th style="width:30%">症状</th><th>多半是</th><th>怎么办</th></tr>
+<tr><td>网页打不开</td><td>端口被占，或者服务根本没起来</td>
+    <td>看终端有没有报错；换端口 <code>STUDIO_PORT</code>（PowerShell 里要写
+      <code>$env:STUDIO_PORT=8090;</code>）</td></tr>
+<tr><td>整页只有一半能用：<br>徽章停在「…」、画面不出来</td>
+    <td><b>网页脚本半路挂了</b>。JS 里一句话报错，它后面的所有代码就都不执行了</td>
+    <td>按 <code>F12</code> 看控制台第一条红色报错——<b>看第一条</b>，后面的都是它的连锁反应</td></tr>
+<tr><td>积木页空白</td><td>Blockly 的文件没取到</td>
+    <td>F12 → 网络，看 <code>/vendor/blockly/…</code> 是不是 404</td></tr>
+<tr><td>摄像头徽章一直不绿</td><td>A/V 板没在推画面</td>
+    <td>确认板子和电脑同网段；确认没有同时开着 mock 板子和真板子</td></tr>
+<tr><td>数字孪生很卡</td><td>渲染没吃到独立显卡</td>
+    <td>在显卡控制面板里把 Python 指到独显。核显上帧率会低一个量级</td></tr>
+<tr><td>训练报错说没有 CUDA</td><td>装的是 CPU 版 torch</td>
+    <td>按 README 里 <code>server/vision</code> 那套装法重装（锁了 CUDA 版本的轮子）</td></tr>
+<tr><td>训练完了几乎框不出东西</td><td>图太少</td>
+    <td>不是 bug。四十张往上才有意义，页面上也会照实提示</td></tr>
+<tr><td>板子烧不进去</td><td>串口不对，或者没进下载模式</td>
+    <td>确认 COM 口；按住 BOOT 再上电</td></tr>
+</table>
+<div class="note warn">遇到看不懂的现象，第一步永远是<b>看第一条错误</b>，不是重启。
+这套东西里绝大多数"很怪"的现象，追到底都是很朴素的一句报错。</div>
+
+<!-- ══════════════════════════════════════════════ -->
+<h2 id="s8"><span class="n">8</span>想动代码的话</h2>
+<h3>东西都在哪儿</h3>
+<table>
+<tr><th style="width:38%">路径</th><th>管什么</th></tr>
+<tr><td><code>src/</code>（仓库根）</td><td>板子上跑的 Rust 固件</td></tr>
+<tr><td><code>server/robot_server/</code></td><td>电脑这侧的全部逻辑</td></tr>
+<tr><td><code>server/robot_server/studio/web/</code></td><td>你现在看的这些网页</td></tr>
+<tr><td><code>server/robot_server/studio/ir.py</code></td><td>RobotIR 的校验和执行（解释器在这儿）</td></tr>
+<tr><td><code>server/robot_server/studio/web/blocks_ir.js</code></td><td>积木 ⇄ RobotIR 的转换，<b>不碰网页元素</b>，所以能单独测</td></tr>
+<tr><td><code>server/mock_board.py</code></td><td>把两块板子演出来的那份</td></tr>
+<tr><td><code>server/run_all_tests.py</code></td><td>全部用例的总入口</td></tr>
+</table>
+
+<h3>练手题：给积木加一块新的</h3>
+<p>比如加一块"眨眼睛"。要改<b>四个地方</b>，顺序照抄：</p>
+<table>
+<tr><th style="width:38%">改哪儿</th><th>加什么</th></tr>
+<tr><td><code>blocks_ir.js</code> 的 <code>defs</code> / <code>toolbox</code></td><td>积木长什么样、放在左边哪个分类里</td></tr>
+<tr><td><code>blocks_ir.js</code> 的 <code>stmt()</code> 和 <code>blockState()</code></td>
+    <td>两个方向各一条：积木→IR、IR→积木。<b>只加一个方向，来回转就对不上，测试会红</b></td></tr>
+<tr><td><code>ir.py</code> 的 <code>LEAF_OPS</code> + 解释器</td><td>后端认得这条指令，并且知道怎么执行</td></tr>
+<tr><td><code>blocks_smoke.py</code> 的 <code>CASES</code></td><td>加一段用到它的程序，跑一遍</td></tr>
+</table>
+<p class="muted">改完 <code>uv run python blocks_smoke.py</code>，绿了就是接对了。</p>
+
+<h3>没有硬件怎么测</h3>
+<pre>uv run python run_all_tests.py             <span class="c"># 全套</span>
+uv run python run_all_tests.py --only blocks -v
+uv run python run_all_tests.py --with-cargo  <span class="c"># 再加上固件能不能编过</span>
+uv run python run_all_tests.py --online      <span class="c"># 再加上要 API key / 真摄像头的那些</span></pre>
+<p class="muted">更细的在仓库的 <code>docs/testing-without-hardware.md</code>。</p>
+
+<p class="foot">这份说明书跟着代码一起放在 <code>server/robot_server/studio/web/guide.html</code>，
+改了直接刷新就生效。发现哪里写得不对或者看不懂——那就是这份文档的 bug，值得改。</p>
+
+</main>
+
+<nav class="toc">
+  <b>目录</b>
+  <a href="#s1">1 · 这是什么</a>
+  <a href="#s2">2 · 十分钟跑通</a>
+  <a href="#s3">3 · 每一页干什么</a>
+  <a href="#s4">4 · 一堂课怎么上</a>
+  <a href="#s5">5 · RobotIR</a>
+  <a href="#s6">6 · 名词表</a>
+  <a href="#s7">7 · 出问题了</a>
+  <a href="#s8">8 · 想动代码</a>
+</nav>
+</div>
+
+<script>
+/* 目录高亮：跟着滚动走。这一页是在 iframe 里显示的，滚的是 iframe 自己的窗口。 */
+const LINKS = [...document.querySelectorAll('.toc a')];
+const SECS = LINKS.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+function spy(){
+  let cur = 0;
+  SECS.forEach((s, i) => { if (s && s.getBoundingClientRect().top < 120) cur = i; });
+  LINKS.forEach((a, i) => a.classList.toggle('on', i === cur));
+}
+addEventListener('scroll', spy, {passive:true});
+spy();
+</script>

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+test_assets/
+*.log
+.python-version
+itest_result.txt
+personalization.json
+# 生成的评价报告（REPORT_DIR，默认 data/reports）——运行产物，不入库
+data/
+# package.py 的产物（zip + 暂存目录），是构建结果不入库
+dist/
+
+# ultralytics 训练前 AMP 自检会把一个小模型放在这里（见 studio/train_yolo.py），
+# 是运行期产物不是源码
+yolo*.pt

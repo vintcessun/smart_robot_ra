@@ -1,0 +1,113 @@
+{
+  "schema": "mtw_mujoco_joint_servo_mapping/v2",
+  "status": "topology_assigned_pending_direction_capture",
+  "hardware_motion_enabled": false,
+  "updated_at": "2026-08-14T00:00:00+08:00",
+  "source_model": "mujoco_proj/mujoco_reimport_framework/previews/right_elbow_wrist_two_body/model_walking_bounded_physics_v10_head_integrated_shoulder_internal_rotation_candidate.xml",
+  "mujoco_actuator_count": 17,
+  "servo_limit_record_count": 17,
+  "assignments": {
+    "head_rotation_candidate": {
+      "servo_id": 51,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_shoulder": {
+      "servo_id": 43,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_elbow": {
+      "servo_id": 42,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_wrist": {
+      "servo_id": 41,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_shoulder": {
+      "servo_id": 33,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_elbow": {
+      "servo_id": 32,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_wrist": {
+      "servo_id": 31,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_hip_z_preview": {
+      "servo_id": 25,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_thigh_rotation_axis": {
+      "servo_id": 24,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_hip_z_preview": {
+      "servo_id": 15,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_thigh_rotation_axis": {
+      "servo_id": 14,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_lower_leg_rotation_axis": {
+      "servo_id": 23,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_lower_leg_rotation_axis": {
+      "servo_id": 13,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_ankle_rotation_axis": {
+      "servo_id": 22,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_ankle_rotation_axis": {
+      "servo_id": 12,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "right_foot_rotation_axis": {
+      "servo_id": 21,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    },
+    "left_foot_rotation_axis": {
+      "servo_id": 11,
+      "direction": 1,
+      "confirmed": true,
+      "evidence": "manual_visual_and_single_joint_review"
+    }
+  }
+}

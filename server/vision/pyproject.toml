@@ -1,0 +1,88 @@
+[project]
+name = "bvp"
+version = "0.1.0"
+description = "Black-object detection / auto-labelling / contour / training / rectification toolchain for the ESP32-S3 UVC camera stream"
+readme = "README.md"
+requires-python = ">=3.10"
+
+# --- Core (light) dependencies: ~80 MB total, always installed. --------------
+# Everything in bvp.vision / bvp.capture / bvp.dataset / bvp.annotation
+# (geometry + OpenCV fallbacks) runs with only these.
+dependencies = [
+    "numpy>=1.24",
+    # Pinned <5: OpenCV 5.0 is very new and ultralytics / segment-anything are
+    # still validated against the 4.x line. 4.x also keeps highgui behaviour
+    # (used by the review GUI) stable.
+    "opencv-python>=4.8,<5",
+    "PyYAML>=6.0",
+    "tqdm>=4.65",
+]
+
+[project.optional-dependencies]
+# --- Heavy, opt-in. Never installed automatically. -------------------------
+# torch/torchvision resolve to the CUDA 12.6 wheels via [tool.uv.sources]
+# below, so this is a GPU install on Linux/Windows and a CPU install on macOS.
+#
+#   IMPORTANT: install with
+#       uv pip install -r pyproject.toml --extra train
+#   or  uv pip install ".[train]"
+#   NOT `uv pip install torch ultralytics` -- a bare package name on the
+#   command line bypasses [tool.uv.sources] entirely and silently pulls the
+#   CPU-only wheels from PyPI.
+train = [
+    "torch>=2.1",
+    "torchvision>=0.16",
+    "ultralytics>=8.1",
+]
+sam = [
+    "torch>=2.1",
+    "torchvision>=0.16",
+    "segment-anything>=1.0",
+]
+sam2 = [
+    "torch>=2.3",
+    "torchvision>=0.18",
+    "sam2>=1.0",
+]
+dev = [
+    "pytest>=7.0",
+]
+
+[project.scripts]
+bvp = "bvp.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["bvp"]
+
+# ---------------------------------------------------------------------------
+# CUDA wheels for torch / torchvision.
+#
+# Target hardware for this project: NVIDIA RTX 4060 Laptop (Ada, sm_89, 8 GB),
+# driver 576.57 -> CUDA 12.9 capable, so the cu126 wheels are a safe fit.
+#
+# The `marker` gate is load-bearing: PyTorch publishes no CUDA wheels for
+# macOS, and because `uv lock` produces a *universal* lock this would fail at
+# lock time even on Windows. With the gate, macOS falls back to PyPI (CPU).
+# `explicit = true` keeps every other dependency (numpy, pillow, ...) coming
+# from PyPI instead of the PyTorch mirror.
+# ---------------------------------------------------------------------------
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchvision = [
+    { index = "pytorch-cu126", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[tool.uv]
+# Do not resolve/lock the heavy extras by default.
+default-groups = []

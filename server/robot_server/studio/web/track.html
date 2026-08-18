@@ -1,0 +1,255 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>点选跟踪 · 点一下就框出来</title>
+<style>
+:root{
+  --bg:#070b16; --panel:#111a33cc; --line:#22304f; --txt:#e8eefc; --dim:#8fa0c4;
+  --accent:#00e5ff; --accent2:#7c5cff; --ok:#37e39b; --warn:#ffcc44; --danger:#ff5c72;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:radial-gradient(1000px 520px at 82% -10%, #182a5533, transparent),var(--bg);
+  color:var(--txt);font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  padding:16px 18px 40px}
+h1{font-size:19px;margin:0 0 3px} .sub{color:var(--dim);margin:0 0 16px;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 320px;gap:14px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;
+  margin-bottom:14px}
+.card h3{margin:0 0 10px;font-size:13.5px;display:flex;align-items:center;gap:8px}
+.badge{font-size:11px;padding:3px 9px;border-radius:20px;border:1px solid var(--line);color:var(--dim)}
+.badge.ok{color:var(--ok);border-color:#1c5a44;background:#0e2a20}
+.badge.off{color:var(--warn);border-color:#5a4a1c;background:#2a230e}
+.badge.bad{color:var(--danger);border-color:#5a1c28;background:#2a0e14}
+/* 画面按 4:3 撑开，但**不许长过一屏** —— 宽屏上 1fr 会把它撑到近千像素高，
+   下面的开关和数据集就全被挤到屏幕外了。 */
+.stage{position:relative;border-radius:12px;overflow:hidden;background:#000;
+  border:1px solid var(--line);aspect-ratio:4/3;display:grid;place-items:center;
+  cursor:crosshair;width:100%;max-width:min(100%, calc((100vh - 250px) * 4 / 3));
+  margin-inline:auto}
+.stage img{width:100%;height:100%;object-fit:contain;display:block}
+.stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.stage .hint{position:absolute;left:0;right:0;bottom:0;padding:8px 12px;font-size:12.5px;
+  background:linear-gradient(#0000,#000c);color:#cfe4ff}
+.ripple{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;
+  border:2px solid var(--accent);animation:rip .7s ease-out forwards;pointer-events:none}
+@keyframes rip{to{transform:scale(3.4);opacity:0}}
+.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+button.btn{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#04121f;
+  font-weight:700;padding:9px 15px;border-radius:10px;cursor:pointer;font-size:13.5px}
+button.ghost{background:#ffffff0d;border:1px solid var(--line);color:var(--txt);
+  padding:8px 13px;border-radius:10px;cursor:pointer;font-size:13px}
+button.ghost:hover{background:#ffffff18}
+input,select{background:#0a1122;border:1px solid var(--line);color:var(--txt);
+  border-radius:9px;padding:8px 10px;font:inherit;outline:none;width:100%}
+label.fld{display:block;font-size:11.5px;color:var(--dim);margin:0 0 4px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:12.5px}
+.kv b{color:var(--dim);font-weight:500}
+.muted{color:var(--dim);font-size:12px}
+.sw{display:flex;align-items:center;gap:8px;font-size:13px;margin:7px 0}
+.sw input{width:auto}
+.steps{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.step{display:grid;grid-template-columns:26px 1fr;gap:9px;align-items:start;font-size:12.5px;
+  color:var(--dim);opacity:.5;transition:.25s}
+.step.on{opacity:1;color:var(--txt)}
+.step .n{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+  border:1px solid var(--line);font-size:12px}
+.step.on .n{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121f;
+  border-color:transparent;font-weight:700}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:60;
+  background:#0d1730;border:1px solid var(--accent);color:#dff;padding:10px 16px;
+  border-radius:11px;opacity:0;transition:.25s}
+.toast.on{opacity:1}
+</style>
+
+<h1>🎯 点选跟踪</h1>
+<p class="sub">在画面上<b>点一下</b>你想跟的东西 —— SAM2 把它整个抠出来、框住，然后一直跟着它。
+  之后的事全自动：攒数据集、（可选）转头跟随。</p>
+
+<div class="grid">
+  <div>
+    <div class="card">
+      <h3>机器人视角 <span class="badge" id="bState">…</span>
+        <span style="flex:1"></span>
+        <span class="muted" id="bBackend"></span></h3>
+      <div class="stage" id="stage">
+        <img id="cam" alt="摄像头">
+        <svg id="ov" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+        <div class="hint" id="hint">在物体上点一下</div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div style="width:170px"><label class="fld">给它起个名字</label>
+          <input id="label" placeholder="如 小黄球"></div>
+        <button class="ghost" id="bStop">■ 停止跟踪</button>
+        <button class="ghost" id="bAnn">🖼️ 看标注流</button>
+        <span class="muted" id="msg"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>跟踪之后自动发生什么</h3>
+      <div class="steps" id="steps">
+        <div class="step" data-s="1"><div class="n">1</div>
+          <div><b>点一下</b> —— 分割模型从这一个点推出整个物体的轮廓</div></div>
+        <div class="step" data-s="2"><div class="n">2</div>
+          <div><b>框住并开始跟</b> —— 逐帧更新，跟丢会如实告诉你，而不是跟着背景乱跑</div></div>
+        <div class="step" data-s="3"><div class="n">3</div>
+          <div><b>自动攒数据集</b> —— 每隔几帧存一张图和一行 YOLO 标注，一张也不用手画</div></div>
+        <div class="step" data-s="4"><div class="n">4</div>
+          <div><b>拿去训练</b> —— 攒够了就到「模型微调」页开训，教它自己认这个东西</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h3>状态</h3>
+      <div class="kv" id="kv"><b>状态</b><span>连接中…</span></div>
+    </div>
+    <div class="card">
+      <h3>自动化开关</h3>
+      <label class="sw"><input type="checkbox" id="swCollect"> 一边跟一边攒数据集</label>
+      <label class="sw"><input type="checkbox" id="swFollow"> 让机器人转头跟着它</label>
+      <div class="muted">转头会真的动硬件（头部舵机）。没有板子时它只是发不出去，不会出错。</div>
+    </div>
+    <div class="card">
+      <h3>数据集 <span class="badge" id="bDs">—</span></h3>
+      <div class="kv" id="dsKv"></div>
+      <div class="row" style="margin-top:10px">
+        <button class="ghost" id="bDsRefresh">↻ 刷新</button>
+        <button class="btn" id="bTrain">🎯 去训练</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let ST = null, annotated = false;
+
+const api = async (path, body) => {
+  const opt = body === undefined ? {} : {method:'POST',
+    headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  return r.json().catch(() => ({ok:false, error:'返回的不是 JSON'}));
+};
+function toast(msg, bad){
+  const t = $('toast'); t.textContent = msg;
+  t.style.borderColor = bad ? 'var(--danger)' : 'var(--accent)';
+  t.classList.add('on'); setTimeout(() => t.classList.remove('on'), 2800);
+}
+
+/* 点一下 —— 传归一化坐标：浏览器里那张图的显示尺寸和真实分辨率不一样，传像素必错 */
+$('stage').addEventListener('click', async (ev) => {
+  const img = $('cam'), rect = img.getBoundingClientRect();
+  // object-fit:contain 会留黑边，要把黑边刨掉才是画面本身的坐标
+  const natural = (img.naturalWidth || 4) / (img.naturalHeight || 3);
+  const shown = rect.width / rect.height;
+  let w = rect.width, h = rect.height, ox = 0, oy = 0;
+  if (shown > natural){ w = rect.height * natural; ox = (rect.width - w) / 2; }
+  else { h = rect.width / natural; oy = (rect.height - h) / 2; }
+  const x = (ev.clientX - rect.left - ox) / w, y = (ev.clientY - rect.top - oy) / h;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+
+  const rip = document.createElement('div');
+  rip.className = 'ripple';
+  rip.style.left = (ev.clientX - rect.left) + 'px';
+  rip.style.top = (ev.clientY - rect.top) + 'px';
+  $('stage').appendChild(rip);
+  setTimeout(() => rip.remove(), 700);
+
+  $('hint').textContent = '正在把它抠出来…';
+  const res = await api('/api/track/select', {x, y, label: $('label').value});
+  if (!res.ok){ $('hint').textContent = '在物体上点一下'; return toast(res.error || '没选中', true); }
+  toast(`框住了：${res.bbox.join(',')}（分割 ${res.backend} · 跟踪 ${res.tracker}）`);
+  poll();
+});
+
+$('bStop').onclick = async () => { await api('/api/track/stop', {}); poll(); };
+$('bAnn').onclick = () => {
+  annotated = !annotated;
+  $('cam').src = annotated ? '/track/annotated.mjpg' : '/stream.mjpg';
+  $('bAnn').textContent = annotated ? '🖼️ 看原始流' : '🖼️ 看标注流';
+};
+$('swCollect').onchange = async () => {
+  await api('/api/track/config', {collect: $('swCollect').checked}); poll(); };
+$('swFollow').onchange = async () => {
+  await api('/api/track/config', {follow: $('swFollow').checked}); poll(); };
+$('bDsRefresh').onclick = dataset;
+$('bTrain').onclick = async () => {
+  // 交接：把数据集信息一起带过去。微调页那边也会自己问一次
+  // /api/finetune/dataset（后端直接从跟踪会话拿目录），所以单独打开这一页也能接上。
+  const d = await api('/api/track/dataset');
+  if (d.enabled === false) return toast(d.error || '跟踪未启用', true);
+  if (!d.ready) toast(`才 ${d.images} 张，训出来意义不大 —— 再跟一会儿`, true);
+  if (window.parent !== window) window.parent.postMessage({go:'finetune', dataset:d}, '*');
+  else location.href = '/#finetune';
+};
+
+/* 状态轮询：框、轨迹、计数 */
+async function poll(){
+  const s = await api('/api/track/status');
+  ST = s;
+  const state = {idle:'待命', tracking:'跟着呢', lost:'跟丢了', disabled:'未启用'}[s.state] || s.state;
+  $('bState').textContent = state;
+  $('bState').className = 'badge ' + (s.state==='tracking' ? 'ok' : s.state==='lost' ? 'bad' : 'off');
+  $('bBackend').textContent = s.enabled === false ? (s.error || '')
+    : `分割 ${s.segment_backend || '?'} · 跟踪 ${s.tracker_backend || '?'}`;
+  $('hint').textContent = s.state === 'tracking'
+    ? `跟着「${s.label}」 · 稳定度 ${s.confidence}` : '在物体上点一下';
+
+  const rows = [['状态', state], ['名字', s.label || '—'],
+                ['画面', (s.size||[0,0]).join('×')],
+                ['喂进来的帧', s.frames||0], ['跟了多少次', s.updates||0],
+                ['跟丢次数', s.lost||0], ['攒了多少张', s.samples||0],
+                ['可用跟踪器', (s.trackers_available||[]).join(' / ') || '—']];
+  if (s.error) rows.push(['最近的问题', s.error]);
+  $('kv').innerHTML = rows.map(([k,v]) => `<b>${k}</b><span>${escapeHtml(v)}</span>`).join('');
+  $('swCollect').checked = !!s.collect; $('swFollow').checked = !!s.follow;
+
+  document.querySelectorAll('.step').forEach(el => {
+    const n = +el.dataset.s;
+    const active = (n===1) || (n===2 && s.state!=='idle') ||
+                   (n===3 && s.collect && s.samples>0) || (n===4 && s.samples>=20);
+    el.classList.toggle('on', !!active);
+  });
+  overlay(s);
+}
+function overlay(s){
+  const ov = $('ov');
+  let out = '';
+  if (s.bbox_norm){
+    const [x,y,w,h] = s.bbox_norm.map(v => v*1000);
+    const col = s.state === 'tracking' ? '#8cf03c' : '#ff5c72';
+    out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none"
+            stroke="${col}" stroke-width="4" vector-effect="non-scaling-stroke"/>`;
+    out += `<text x="${x}" y="${Math.max(18,y-6)}" fill="${col}" font-size="30">
+            ${escapeHtml(s.label||'')} ${s.confidence||''}</text>`;
+  }
+  if ((s.trail||[]).length > 1){
+    const d = s.trail.map((p,i) => `${i?'L':'M'}${p[0]*1000},${p[1]*1000}`).join(' ');
+    out += `<path d="${d}" fill="none" stroke="#ffc850" stroke-width="2"
+            vector-effect="non-scaling-stroke" opacity=".8"/>`;
+  }
+  ov.innerHTML = out;
+}
+async function dataset(){
+  const d = await api('/api/track/dataset');
+  if (d.enabled === false){ $('bDs').textContent = '未启用'; $('bDs').className = 'badge off';
+    $('dsKv').innerHTML = `<b>为什么</b><span>${escapeHtml(d.error || '')}</span>`; return; }
+  $('bDs').textContent = d.images + ' 张';
+  $('bDs').className = 'badge ' + (d.ready ? 'ok' : 'off');
+  $('dsKv').innerHTML = [['目录', d.dir], ['类别', d.label || '—'],
+    ['够不够开训', d.ready ? '够了（≥20 张）' : '还不够，接着跟一会儿']]
+    .map(([k,v]) => `<b>${k}</b><span>${escapeHtml(v)}</span>`).join('');
+}
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+$('cam').src = '/stream.mjpg';
+$('cam').onerror = () => { $('hint').textContent = '摄像头没在推流 —— 先起 mock 板子或接上 A/V 板'; };
+poll(); dataset();
+setInterval(poll, 400);
+setInterval(dataset, 4000);
+</script>

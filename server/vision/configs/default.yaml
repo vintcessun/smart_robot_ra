@@ -1,0 +1,604 @@
+# =============================================================================
+# bvp - default configuration
+#
+# Every threshold used anywhere in the pipeline lives here. Nothing is
+# hard-coded in the Python modules.
+#
+# Override from the CLI without editing this file:
+#     python main.py <cmd> --config configs/default.yaml --set teacher.epochs=200
+#     python main.py <cmd> --set image.height=480 --set geometry.min_area=200
+# =============================================================================
+
+project:
+  name: black-quad
+  # Single class problem. Keep this list length == nc used everywhere.
+  classes: ["target"]
+  seed: 1337
+
+paths:
+  # All paths are resolved relative to the repo root (parent of tools/)
+  # unless they are absolute.
+  root: "."
+  dataset: "dataset"
+  runs: "runs"
+  weights: "weights"
+
+image:
+  # MEASURED ON THE REAL BOARD. The serial log prints the UVC frame list:
+  #     frame[0]=1280x720  frame[1]=800x480  frame[2]=640x480 <- current
+  #     frame[3]=480x320   frame[4]=480x854
+  # so the stream is 640x480 (4:3), matching DEMO_UVC_FRAME_WIDTH/HEIGHT in
+  # src/usb_camera/usb_camera.c. The original task brief assumed 640x320; that
+  # was wrong (see README "Resolution").
+  # The board can be switched to any of the modes above, so keep this
+  # configurable: --set image.width=800 --set image.height=480 etc.
+  # These values are only defaults/sanity checks -- capture records the real
+  # size of every frame in dataset/raw/metadata/*.jsonl and every downstream
+  # stage reads the actual shape from the file it opens.
+  width: 640
+  height: 480
+  # 640x480 is exactly 4:3. Ultralytics takes one square imgsz; rect=True then
+  # letterboxes each batch to 640x480 instead of stretching to 640x640.
+  imgsz: 640
+  rect: true
+
+capture:
+  host: "0.0.0.0"
+  port: 8005
+  # One UVC MJPEG frame is pushed with a single sendto() by the firmware
+  # (src/main.cpp usb_camera_frame_cb), so normally 1 datagram == 1 JPEG.
+  # The receiver still re-assembles on SOI/EOI markers in case the frame
+  # gets split by an intermediate hop.
+  recv_buffer: 262144        # per-recvfrom buffer (bytes)
+  so_rcvbuf: 8388608         # SO_RCVBUF, big to survive bursts
+  socket_timeout: 2.0        # seconds; used for the idle warning
+  save_every_n: 1            # keep 1 of every N decoded frames
+  min_interval_ms: 0         # extra rate limit; 0 = disabled
+  max_frames: 0              # 0 = unlimited
+  duration_s: 0              # 0 = unlimited
+  jpeg_quality: 95           # re-encode quality when saving as .jpg
+  save_format: "jpg"         # jpg | png | raw (raw = store the original JPEG bytes)
+  preview: false             # cv2.imshow live preview (needs a display)
+
+# ---------------------------------------------------------------------------
+# Frame quality gate. The footage is hand-held: a share of frames are motion
+# destroyed or the target is out of shot. Scoring a detector against those
+# measures the photographer, not the algorithm -- and training on them poisons
+# the dataset. See README "Frame quality".
+# ---------------------------------------------------------------------------
+frame_quality:
+  # Chosen from the measured distribution over 1378 real frames PLUS a visual
+  # spot check of each band. Deliberately LOW: Otsu-on-log proposes 110 (~the
+  # median) but the spot check shows Laplacian variance is confounded by scene
+  # clutter -- a visibly smeared frame full of boxes scores 112, while a clean
+  # readable frame of the board on plain floor scores 60. So this only drops
+  # genuinely destroyed frames (~5%).
+  blur_min: 45.0             # ~p5 of the observed distribution
+  blur_warn: 80.0            # ~p22; usable but degraded
+  min_mean_gray: 25
+  max_mean_gray: 235
+  max_clipped_frac: 0.35
+  downscale: 1.0
+  # loose "is any dark quadrilateral plausibly here" search
+  cand_min_area_frac: 0.0015
+  cand_max_area_frac: 0.45
+  cand_min_rectangularity: 0.62
+  cand_min_aspect: 0.40
+  cand_block: 61
+  cand_C: 8
+  cand_max_darker: -6.0
+
+sampling:
+  # sample_initial: unsupervised diversity sampling for the manual set.
+  quality_filter: true       # drop blurred / badly exposed frames FIRST
+  exclude_sessions: []       # [] -> use the built-in capture-test session list
+  n: 60                      # how many frames to hand-label first (30..100)
+  method: "kmeans"           # kmeans | maxmin | random
+  phash_hamming_min: 6       # drop near-duplicates below this Hamming distance
+  feature: "hist+phash"      # hist | phash | hist+phash
+  hist_bins: 16
+  resize: [64, 32]           # working size for feature extraction (w, h)
+  brightness_buckets: 5      # stratify by brightness before clustering
+  include_no_target_guess: true   # keep frames the CV baseline finds nothing in
+
+teacher:
+  model: "yolov8x.pt"        # fall back to yolov8l.pt if VRAM is tight
+  task: "detect"             # detect | segment
+  epochs: 150
+  # MEASURED by real 1-epoch training runs on the RTX 4060 Laptop
+  # (8188 MiB total, ~6.0-7.1 GB free), imgsz 640, amp=true:
+  #   yolov8x  batch 4  -> OK      yolov8x  batch 8  -> OK
+  #   yolov8m  batch 8  -> OK      yolov8m  batch 16 -> OK
+  # WINDOWS CAVEAT: WDDM lets CUDA spill into shared system RAM, so an
+  # over-large batch usually does NOT raise "CUDA out of memory" -- it just
+  # gets dramatically slower. Watch the per-epoch time, not just for a crash.
+  # "auto" derives a conservative value from free VRAM at startup.
+  batch: 8
+  imgsz: 640
+  rect: true
+  # auto = cuda:0 when available, else mps, else cpu.
+  # Also accepts: cpu | cuda | cuda:0 | 0 | mps
+  device: "auto"
+  amp: true                  # mixed precision; roughly halves activation memory
+  workers: 4
+  patience: 40
+  confidence: 0.25           # inference conf used when pseudo-labelling
+  iou: 0.6
+  val_fraction: 0.2          # split of the manual set into train/val
+  cos_lr: true
+  # light augmentation: the target is a rigid black quad, colour jitter is
+  # useless, geometric jitter is what matters.
+  augment:
+    hsv_h: 0.0
+    hsv_s: 0.2
+    hsv_v: 0.4
+    degrees: 25.0
+    translate: 0.15
+    scale: 0.5
+    shear: 8.0
+    perspective: 0.0008
+    flipud: 0.5
+    fliplr: 0.5
+    mosaic: 0.7
+    mixup: 0.0
+
+# ---------------------------------------------------------------------------
+# Two-stage transfer learning (bvp/training/two_stage.py).
+#
+# The labels are noisy AND biased (an 80%-recall OpenCV detector produced them),
+# so unfreezing everything at a high LR from the start would push that noise
+# straight into the pretrained features -- the one thing a 700-frame dataset
+# cannot rebuild.
+#
+#   stage 1  freeze the backbone, train neck+head at a HIGH LR
+#            -> "use the features you already have to learn to look for it"
+#   stage 2  unfreeze everything at a 10x LOWER LR, from stage 1's best
+#            -> "now adapt the features themselves, carefully"
+# ---------------------------------------------------------------------------
+two_stage:
+  model: "yolov8x.pt"
+  stage1:
+    # Modules 0..9 are exactly the backbone for every YOLOv8 variant (9 is the
+    # SPPF; 10-21 are the PAN neck, 22 is Detect). Verified against the loaded
+    # model at runtime, not assumed -- a "frozen backbone" that is not the
+    # backbone is invisible in the loss curve.
+    # freeze: 22 would train ONLY the detection head. Not the default: that
+    # leaves ~1% of parameters trainable, and the neck is precisely the part
+    # that has to adapt to this object's scale distribution, which looks
+    # nothing like COCO's.
+    freeze: 10
+    # Epoch budget is a MEASURED wall-clock decision, not a guess: YOLOv8-x on
+    # this dataset costs ~94 s/epoch on the RTX 4060 (516 train images, batch 8,
+    # amp, imgsz 640, validation every epoch). 15 + 30 = 45 epochs is ~70 min per
+    # run, and the confidence ablation needs two runs. `patience` stops earlier
+    # when the run plateaus, which it usually does.
+    epochs: 15
+    lr0: 0.01                # high: neck+head are effectively re-initialised
+    lrf: 0.05
+    warmup_epochs: 3.0
+    patience: 15
+  stage2:
+    freeze: 0
+    epochs: 30
+    lr0: 0.001               # 10x lower: adapt the backbone, do not overwrite it
+    lrf: 0.01
+    warmup_epochs: 1.0
+    patience: 25
+    # MEASURED CAVEAT: stage 2 collapses for ~3 epochs before recovering
+    # (mAP50 0.995 -> 0.000 -> 0.955 by epoch 5). Cause: stage 1 ends on its
+    # cosine floor (~1.2e-4) while stage 2 restarts at ~2e-3, i.e. a ~16x LR
+    # jump applied at the same moment the whole backbone is unfrozen. It does
+    # recover, but the first epochs are wasted. If you re-run this, lower
+    # stage2.lr0 to ~2e-4 or raise stage2.warmup_epochs to ~3 so the two
+    # schedules meet instead of stepping.
+
+student:
+  model: "yolov8m.pt"
+  task: "detect"
+  epochs: 200
+  batch: 16                  # verified by a real training run on the 8 GB 4060
+  imgsz: 640
+  rect: true
+  device: "auto"
+  amp: true
+  workers: 4
+  patience: 50
+  cos_lr: true
+  # NOTE: there is deliberately no `student.confidence` / `student.iou` here.
+  # They used to exist and were DEAD KNOBS: the deployed path is
+  # inference/detector.py::OnlineDetector, which reads `inference.confidence`
+  # and `inference.iou`. Setting the student ones changed nothing, which is
+  # worse than having no setting at all -- a conf sweep run against them
+  # produced three identical rows before anyone noticed. Tune `inference:`.
+  augment:
+    hsv_h: 0.0
+    hsv_s: 0.2
+    hsv_v: 0.4
+    degrees: 25.0
+    translate: 0.15
+    scale: 0.5
+    shear: 8.0
+    perspective: 0.0008
+    flipud: 0.5
+    fliplr: 0.5
+    mosaic: 0.7
+    mixup: 0.0
+
+# ---------------------------------------------------------------------------
+# Augmentation presets, selectable with `train-student --augment-preset NAME`.
+#
+# WHY THIS EXISTS. Rounds 1-3 shipped `hsv_h: 0.0` with the rationale "the
+# target is a rigid black quad, colour jitter is useless". That reasoning was
+# about the OBJECT and ignored the BACKGROUND -- and it is what let the network
+# key on the orange backing paper instead of the board. Measured: the model
+# scored 93.9% in-domain and 52.2% on 23 frames of the same board on a wooden
+# desk. Hue jitter is not useless here; its absence was the bug.
+#
+# NOT INCLUDED, because they are no-ops for a bbox-only detect dataset --
+# verified in the installed ultralytics 8.4.116 source, not assumed:
+#   copy_paste : data/augment.py CopyPaste.__call__ returns immediately when
+#                `len(labels["instances"].segments) == 0`. Our labels are boxes.
+#                (The corner quads exist in the sidecars, so emitting polygon
+#                labels would enable it -- a concrete future option.)
+#   erasing    : only wired into classify_transforms(), never the detect path.
+#                `cutmix` is the equivalent that does apply here.
+# ---------------------------------------------------------------------------
+augment_presets:
+  # What rounds 1-3 used. Kept verbatim as the ablation control.
+  minimal:
+    hsv_h: 0.0
+    hsv_s: 0.2
+    hsv_v: 0.4
+    degrees: 25.0
+    translate: 0.15
+    scale: 0.5
+    shear: 8.0
+    perspective: 0.0008
+    flipud: 0.5
+    fliplr: 0.5
+    mosaic: 0.7
+    mixup: 0.0
+  # Aimed specifically at the "orange region -> target" shortcut.
+  anti_shortcut:
+    # Full hue rotation: orange is no longer orange on any given epoch.
+    hsv_h: 0.5
+    # Saturation gain is uniform in [1-s, 1+s], so s=1.0 makes gain 0 reachable
+    # -- i.e. genuinely greyscale frames, with no custom transform needed.
+    hsv_s: 1.0
+    hsv_v: 0.5
+    bgr: 0.1                 # channel swap; another colour-identity break
+    degrees: 30.0
+    translate: 0.2
+    scale: 0.6
+    shear: 10.0
+    perspective: 0.0012
+    flipud: 0.5
+    fliplr: 0.5
+    mosaic: 1.0              # composites 4 scenes: the board meets other backgrounds
+    mixup: 0.15
+    cutmix: 0.2              # pastes a patch of another image over this one
+    close_mosaic: 10         # last 10 epochs clean, so the model settles on real frames
+
+pseudo_label:
+  backend: "yolo"            # yolo | cv  (cv = no neural net, uses cv_baseline)
+  auto_accept_conf: 0.80     # >= -> straight into pseudo/labels
+  review_conf: 0.40          # [review_conf, auto_accept_conf) -> review queue
+  # < review_conf -> no label emitted, frame goes to the active-learning pool
+  # This stage is throughput bound (thousands of frames), so it runs batched:
+  # one GPU forward pass per `batch` images instead of one per image.
+  batch: 16
+  half: "auto"               # auto = fp16 on CUDA, fp32 elsewhere
+  max_det: 10
+  min_box_side: 8            # px, reject degenerate boxes
+  border_margin: 2           # px, flag boxes touching the image border
+  save_preview: true
+  preview_max_side: 1280
+
+# ---------------------------------------------------------------------------
+# CV -> CNN bootstrap. Turns the OpenCV baseline's output into YOLO labels.
+#
+# THE RULE THAT MATTERS: the baseline recalls ~80%, so ~20% of positive frames
+# contain the target and are missed. Writing those as empty label files makes
+# them false negatives and actively teaches the network to ignore the target.
+# They are DISCARDED instead. Empty labels are written for exactly one thing:
+# frames from a session verified to contain no target (minus its known
+# contaminated index range).
+# ---------------------------------------------------------------------------
+bootstrap:
+  # Tier cut-offs on the OpenCV score, chosen from the MEASURED distribution
+  # over the 986 real accepted detections, and validated by checking that the
+  # tiers actually separate label quality (median values per tier):
+  #
+  #   tier            n    rectangularity  solidity  corner confidence
+  #   low  <0.80     44        0.708         0.879         0.553
+  #   mid  0.80-0.88 256       0.803         0.933         0.736
+  #   high >=0.88    686       0.896         0.967         1.000
+  #
+  # The gradient is monotonic in every column, so the score is a real quality
+  # signal here and not decoration. `bootstrap-labels --retier` re-applies these
+  # from the sidecars without re-running the detector.
+  tier_high: 0.88            # ~p30 of the score distribution -> 686 frames
+  tier_mid: 0.80             # ~p5                            -> 256 frames
+  # One board per scene. Keeping several boxes on a single-object scene teaches
+  # the network that clutter is also a target.
+  max_boxes_per_frame: 1
+  # Use the fitted quad's bounding box (tight, follows the board) rather than
+  # the contour's (which can include morphological bleed) when the corners were
+  # fitted confidently. See `corners:` above.
+  quad_bbox_min_conf: 0.50
+  save_preview: false
+  preview_every: 25
+  # Which geometry rules the labeller enforces.
+  #   cv   -> "strict": the full rule set inside cv_baseline.detect(). It is the
+  #           only thing holding OpenCV's false positives at 12%, so it is not
+  #           optional there.
+  #   yolo -> "sanity": box size + inside the frame, nothing else. The teacher
+  #           scores 0 false positives on 123 verified negatives, so the gate
+  #           buys nothing -- and it is precisely what caused the
+  #           s03_perspective blind spot (trapezoids fail min_rectangularity by
+  #           construction). Re-imposing it on the teacher would reproduce the
+  #           hole the teacher exists to fill. Every geometry metric is still
+  #           recorded, and the report counts how many frames a strict gate
+  #           WOULD have dropped.
+  geometry_gate: "auto"      # auto (cv->strict, yolo->sanity) | strict | sanity
+  teacher_conf: 0.35         # accept threshold for the yolo backend
+  teacher_batch: 16
+  # A detector's confidence and a hand-built heuristic score are different
+  # quantities on different scales, so they cannot share cut-offs. MEASURED on
+  # this corpus: OpenCV score p50 0.906 / p5 0.809; teacher confidence
+  # p50 0.830 / p5 0.713. Re-using 0.88/0.80 on the teacher would put only 87 of
+  # 1168 frames in "high". Validated the same way as the CV tiers -- the teacher's
+  # confidence separates label quality monotonically (median over each bucket):
+  #   <0.75      n=116  geometry gate passes 37.9%  rect 0.608  corner conf 0.460
+  #   0.75-0.83  n=466                       60.7%       0.814              0.672
+  #   >=0.83     n=586                       84.1%       0.898              0.963
+  # CAVEAT, and it matters: teacher confidence is also systematically lower on
+  # the HARD sessions (median s03_perspective 0.794, s06_hard 0.796 vs s01_pos
+  # 0.848, s05_distractor 0.852). Tiering aggressively therefore re-creates the
+  # very sampling bias the teacher was trained to remove. See the round-2 tier
+  # ablation in the README before raising these.
+  teacher_tier_high: 0.81    # ~p50 of the teacher's distribution
+  teacher_tier_mid: 0.70     # ~p10
+
+sam:
+  enabled: true              # if the package/checkpoint is missing -> auto fallback
+  backend: "auto"            # auto | sam | sam2 | cv
+  model_type: "vit_b"        # sam: vit_b | vit_l | vit_h
+  checkpoint: "weights/sam_vit_b_01ec64.pth"
+  sam2_config: "sam2_hiera_s.yaml"
+  sam2_checkpoint: "weights/sam2_hiera_small.pt"
+  device: "auto"             # auto | cpu | cuda | cuda:0 | 0
+  multimask_output: true
+  bbox_expand: 0.06          # grow the prompt box by this fraction of its size
+  # "cv" fallback: threshold inside the ROI, keep the component closest to the
+  # box centre. Good enough for a high-contrast black object.
+  cv_fallback: true
+
+geometry:
+  # ===========================================================================
+  # RECALIBRATED on 1378 real frames (2026-08-08). The previous values came
+  # from the task brief's prose ("black, very high contrast, square") plus
+  # synthetic scenes, and achieved only 0.5-13% recall on real footage.
+  # See README "What the real data changed".
+  # ===========================================================================
+  # --- area (in pixels of the source image) --------------------------------
+  min_area: 300
+  max_area: 120000
+  min_area_frac: 0.003       # relative to image area, whichever is stricter
+  max_area_frac: 0.35
+  # --- shape ---------------------------------------------------------------
+  min_aspect: 0.38           # short/long side of minAreaRect
+  max_aspect: 1.0            # 1.0 == square; ratio is always <= 1
+  # 0.80 was tuned on synthetic axis-aligned squares. Real perspective makes
+  # the board a trapezoid filling only ~0.6-0.7 of its minAreaRect, so 0.80
+  # rejected 85% of the s03_perspective session.
+  min_rectangularity: 0.55   # contour_area / minAreaRect_area (rotation invariant)
+  # --- interior structure (the discriminative cue for THIS target) ---------
+  # The target is a 3x3 grid of WHITE digits on black, not a plain black
+  # rectangle. Requiring that interior texture is what keeps false positives
+  # low; without it, FPs on true-negative frames go from 21% to 72%.
+  # Set require_internal_structure: false for a featureless black square.
+  require_internal_structure: true
+  min_bright_frac: 0.05      # fraction of interior well above interior median
+  min_bright_blobs: 3        # digit/grid-line sized bright components
+  nms_iou: 0.55              # merge the same object found at several levels
+  # extent = contour_area / axis-aligned bounding_rect_area.
+  # For a square rotated by t this is exactly 1/(|cos t|+|sin t|)^2:
+  #   0 deg -> 1.00,  27 deg -> 0.55,  45 deg -> 0.50,  63 deg -> 0.56
+  # so anything above ~0.5 rejects every rotated target. Keep it loose and let
+  # rectangularity carry the shape test.
+  min_extent: 0.34
+  min_solidity: 0.80         # contour_area / convex_hull_area
+  require_convex: true
+  approx_eps_frac: 0.02      # base epsilon for approxPolyDP (fraction of perimeter)
+  approx_eps_sweep: [0.005, 0.010, 0.015, 0.020, 0.030, 0.040, 0.060, 0.080]
+  allow_quad_fallback: true  # minAreaRect when no clean 4-gon is found
+  # --- photometry ----------------------------------------------------------
+  # MEASURED: the board is NOT reliably black. It specularly reflects to
+  # brown/tan, and absolute grey drifts (101 -> 113 between two consecutive
+  # frames) while RELATIVE contrast stays stable at ~31-34 grey levels.
+  # Absolute-blackness tests are therefore near pass-through; min_contrast
+  # (relative) carries the photometric decision.
+  black_threshold: 120       # a pixel is "dark" if gray <= this
+  min_black_ratio: 0.15      # fraction of dark pixels inside the mask
+  max_mean_gray: 190         # mean gray inside the mask must be <= this
+  min_contrast: 8            # mean(ring around object) - mean(inside object)
+  ring_dilate: 15            # px, width of the background ring
+  # --- consistency ---------------------------------------------------------
+  min_mask_box_iou: 0.55     # IoU(SAM mask bbox, YOLO bbox)
+  max_border_touch_frac: 0.35  # fraction of the contour on the image border
+
+# ---------------------------------------------------------------------------
+# Corner extraction. USER-OBSERVED on the live preview: three corners are
+# usually right and the fourth is not. The cause is that approxPolyDP /
+# minAreaRect place each corner at ONE extreme contour pixel, so one shadow,
+# one specular highlight or one occluding finger moves that corner while the
+# other three stay put and the quad shears.
+#
+# Fix (priority 1): fit the four EDGES and intersect them. Each corner is then
+# decided by hundreds of pixels across two whole edges. See bvp/vision/quadfit.py.
+# ---------------------------------------------------------------------------
+corners:
+  edge_fit: true
+  # Fraction of each contour arc dropped at BOTH ends before fitting. The
+  # pixels next to a corner are the rounded / bevelled / occluded ones and they
+  # sit at the end of the lever arm, so they do the most damage per pixel.
+  edge_trim_frac: 0.18
+  edge_min_points: 10        # an arc shorter than this cannot be fitted
+  edge_dist_type: "huber"    # l2 | huber | welsch | fair  (robust loss)
+  edge_inlier_px: 2.0        # residual counted as "on the line"
+  min_edge_angle_deg: 20.0   # near-parallel edges intersect ill-conditioned
+  max_corner_shift_frac: 0.30  # * sqrt(area); further than this is not a refinement
+  min_corner_conf: 0.25      # below this a corner counts as missing
+  # --- reconstructing a corner that could not be fitted --------------------
+  # affine:    D = A + C - B. EXACT for a square under an affine camera.
+  # vanishing: 3 points are NOT enough under full perspective (a homography has
+  #            8 dof, 3 correspondences give only 6 equations). The board's own
+  #            3x3 grid supplies the two missing constraints via its two
+  #            vanishing points, and THAT reconstruction is exact.
+  complete_missing: true
+  completion: "auto"         # auto | affine | vanishing | off
+  affine_tol: 0.10           # parallelism error below which affine is trusted
+  # interior grid line detection (only used by completion: vanishing/auto)
+  vp_canny_lo: 50
+  vp_canny_hi: 150
+  vp_hough_thresh: 20
+  vp_min_line_frac: 0.20
+  vp_max_gap_frac: 0.08
+  vp_min_lines: 2
+  vp_shrink: 0.90
+
+binarize:
+  # MEASURED: global Otsu fails outright here. On a real frame Otsu picks 126
+  # while the orange backing paper is itself only ~125 grey, so 82% of the
+  # frame is called "dark" and the target is swallowed. Local/adaptive is the
+  # only workable family, and one window size is not enough -- a large window
+  # tracks slow illumination, a small one survives specular highlights.
+  method: "adaptive_multi"   # adaptive_multi | otsu_inv | adaptive_inv | fixed_inv | auto
+  adaptive_method: "mean"    # mean | gaussian
+  adaptive_levels:           # [block, C] pairs; candidates are pooled + NMS'd
+    - [61, 10]
+    - [101, 14]
+    - [151, 20]
+  include_otsu: false        # add a global Otsu level to the pool
+  fixed_threshold: 90
+  adaptive_block: 101
+  adaptive_C: 14
+  blur_ksize: 5
+  # Close BEFORE open: the target's white grid lines and digits punch holes in
+  # the mask that must be filled before the contour can be a quadrilateral.
+  # 15 px at 640x480 fills the widest grid line without bridging to the
+  # adjacent foot/box shadows -- measured; 21 px started merging them.
+  morph_close: 15
+  morph_open: 5
+  invert: true               # target is dark on a light background
+  # interior structure measurement
+  structure_delta: 22        # "bright" == interior median + this
+  structure_erode_frac: 0.06 # erosion kernel as a fraction of sqrt(area)
+  structure_blob_min_frac: 0.004
+  structure_blob_max_frac: 0.18
+
+rectification:
+  mode: "auto"               # auto | fixed
+  output_width: 256
+  output_height: 256
+  # auto mode: derive the size from the quad's edge lengths and snap the
+  # aspect ratio to the nearest "nice" ratio when it is close enough.
+  auto_max_side: 512
+  auto_min_side: 32
+  snap_square_tol: 0.12      # |w/h - 1| below this -> force a square output
+  border_pad: 0              # px of context to keep around the quad
+
+active_learning:
+  batch_size: 30             # 20 / 30 / 50 ...
+  # weights of each uncertainty signal (normalised internally)
+  weights:
+    low_confidence: 1.0
+    conf_margin: 0.6         # near the decision threshold
+    mask_box_disagreement: 1.0
+    geometry_fail: 1.2
+    corner_failure: 1.5
+    low_rectangularity: 0.8
+    low_contrast: 0.6
+    multi_detection: 0.7     # more than one box on a single-object scene
+    tta_instability: 1.0
+  tta:
+    enabled: false           # needs a model; flips + scales
+    scales: [0.8, 1.0, 1.2]
+    flips: ["none", "h", "v"]
+  diversity_penalty: 0.35    # discourage picking near-duplicate frames
+
+dataset:
+  split: [0.8, 0.1, 0.1]     # train / val / test
+  # Frames from one capture session are correlated (consecutive video frames).
+  # Splitting them randomly leaks the test set. group_by=session keeps a whole
+  # session on one side of the split.
+  group_by: "session"        # session | scene | none
+  # Split one session into several groups by frame index. The negative session
+  # is the only source of verified target-free frames, so it must be in TRAIN
+  # (or the network never learns not to fire) and in TEST (or the false-positive
+  # rate is measured on frames it was trained on -- meaningless). 000-030 and
+  # 054-145 are separated by the contaminated block 031-053, i.e. by real time in
+  # the recording. Weaker than two independent recordings; reported as such.
+  group_ranges:
+    s07_negative:
+      s07_negative_held_out: [0, 30]
+  # Explicit, reviewable session -> split assignment. Greedy size-based packing
+  # is wrong here because the sessions are not interchangeable samples: each is
+  # a different CONDITION. Letting frame counts decide which conditions the model
+  # never sees during training makes the result an accident.
+  #   train: the conditions the model is allowed to learn (incl. negatives and
+  #          perspective, the two that matter most)
+  #   val:   s02_rotate  -- an unseen, "average difficulty" condition
+  #   test:  s06_hard    -- occlusion / motion blur / extreme distance, plus the
+  #          held-out negatives for an honest false-positive rate
+  # SCENE-level, not just session-level. Rounds 1-3 split by session, but every
+  # s0* session was the SAME physical scene (board on orange paper on the same
+  # tiled floor), so "held out" only ever meant "different frames of one scene".
+  # d05_otherroom is a completely unseen room and is the real generalisation test.
+  split_assignment:
+    train: ["s01_pos", "s03_perspective", "s04_light", "s05_distractor", "s07_negative",
+            "d01_wood", "d02_white", "d03_floor", "d04_cloth"]
+    val: ["s02_rotate"]
+    test: ["s06_hard", "s07_negative_held_out", "d05_otherroom"]
+  dedup: true
+  dedup_phash_hamming: 4
+  keep_negatives: true       # images with no object (empty .txt) are useful
+  max_negative_frac: 0.25
+  copy_mode: "copy"          # copy | symlink | hardlink
+  validate_images: true
+  validate_labels: true
+
+evaluation:
+  iou_threshold: 0.5
+  corner_tolerance_px: 12    # per-corner distance to count as "correct"
+  min_rectification_ssim: 0.0   # only used with synthetic ground truth
+  save_failures: true
+
+inference:
+  model: "runs/student/weights/best.pt"
+  backend: "yolo"            # yolo | cv
+  device: "auto"             # auto | cpu | cuda | cuda:0 | 0
+  half: "auto"               # auto = fp16 on CUDA (big win on Ada), fp32 on CPU
+  # MEASURED sweep, and this is the knob that actually reaches the deployed path
+  # (there is deliberately no student.confidence -- see the note under `student:`).
+  #                 false positives on 123 negatives      hard truncated 23
+  #   conf   v2_aug (HELD OUT)   v3 (in-sample)      v2_aug        v3
+  #   0.35        4.9%               17.1%           17/23       20/23
+  #   0.50        3.2%                8.1%           13/23       18/23
+  #   0.60        2.4%                7.3%           12/23       18/23
+  #   0.70        0.8%                2.4%           10/23       16/23
+  # 0.70 is the default because false positives are the user's stated priority
+  # and it is where both models collapse them, while the unseen-scene detection
+  # rate stays at ~100% for v2_aug and 97.9% for v3. Lower it to 0.35 if missing
+  # a truncated/partially-visible board matters more than an occasional false box.
+  confidence: 0.70
+  iou: 0.6
+  roi_pad: 0.10              # grow the detected box before the OpenCV stage
+  refine_corners: true       # OpenCV contour refinement inside the ROI
+  fallback_to_minarearect: true
+  draw: true
+
+logging:
+  level: "INFO"
+  to_file: true

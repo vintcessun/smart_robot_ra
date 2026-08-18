@@ -1,0 +1,204 @@
+robot:
+    name: mtw_v10_17dof
+    baudrate: 115200
+    servo_ids:
+        - 43
+        - 42
+        - 41
+        - 33
+        - 32
+        - 31
+        - 25
+        - 24
+        - 15
+        - 14
+        - 23
+        - 13
+        - 22
+        - 12
+        - 21
+        - 11
+        - 51
+safety:
+    min_dt_ms: 10
+    max_dt_ms: 3000
+    default_dt_ms: 800
+    read_retries: 3
+    response_timeout_ms: 50
+    token_timeout_factor: 2.0
+    abort_on_read_failure: true
+    comm_error_tolerance: 3
+    min_voltage_mv: 6000
+    stall_position_epsilon: 3
+    stall_window_ms: 250
+joints:
+    - servo_id: 43
+      name: right_shoulder
+      direction: -1
+      neutral_position: 499
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右臂从末端往上第3个（肩）；8091实测周期展开机械范围 -194..1194，建议内缩 -125..1125，正负方向一致
+    - servo_id: 42
+      name: right_elbow
+      direction: -1
+      neutral_position: 520
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右臂从末端往上第2个（肘）；8091实测机械范围 118..959，建议内缩 160..917，正负方向一致
+    - servo_id: 41
+      name: right_wrist
+      direction: -1
+      neutral_position: 555
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右臂末端；8091实测机械范围 98..997，建议内缩 143..952，正负方向一致
+    - servo_id: 33
+      name: left_shoulder
+      direction: 1
+      neutral_position: 499
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左臂从末端往上第3个（肩）；8091实测周期展开机械范围 -194..1194，建议内缩 -125..1125，正负方向一致
+    - servo_id: 32
+      name: left_elbow
+      direction: -1
+      neutral_position: 498
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左臂从末端往上第2个（肘）；8091实测机械范围 118..940，建议内缩 159..899，正负方向一致
+    - servo_id: 31
+      name: left_wrist
+      direction: -1
+      neutral_position: 499
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左臂末端；8091实测机械范围 27..967，建议内缩 74..920，正负方向一致
+    - servo_id: 25
+      name: right_hip_z_preview
+      direction: 1
+      neutral_position: 510
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右腿从脚往上第5个（髋）；8091实测机械范围 171..886，建议内缩 207..850，正负方向一致
+    - servo_id: 24
+      name: right_thigh_rotation_axis
+      direction: -1
+      neutral_position: 560
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右腿从脚往上第4个（大腿）；8091实测机械范围 394..962，建议内缩 422..934，正负方向一致
+    - servo_id: 15
+      name: left_hip_z_preview
+      direction: 1
+      neutral_position: 470
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左腿从脚往上第5个（髋）；8091实测机械范围 100..828，建议内缩 136..792，正负方向一致
+    - servo_id: 14
+      name: left_thigh_rotation_axis
+      direction: -1
+      neutral_position: 499
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左腿从脚往上第4个（大腿）；8091实测机械范围 138..661，建议内缩 164..635，正负方向一致
+    - servo_id: 23
+      name: right_lower_leg_rotation_axis
+      direction: 1
+      neutral_position: 499
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右腿从脚往上第3个（小腿）；8091实测机械范围 26..975，建议内缩 73..928，正负方向一致
+    - servo_id: 13
+      name: left_lower_leg_rotation_axis
+      direction: 1
+      neutral_position: 499
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左腿从脚往上第3个（小腿）；8091实测机械范围 22..981，建议内缩 70..933，正负方向一致
+    - servo_id: 22
+      name: right_ankle_rotation_axis
+      direction: -1
+      neutral_position: 476
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右腿从脚往上第2个（踝）；8091实测机械范围 98..945，建议内缩 140..903，正负方向一致
+    - servo_id: 12
+      name: left_ankle_rotation_axis
+      direction: -1
+      neutral_position: 479
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左腿从脚往上第2个（踝）；8091实测机械范围 34..942，建议内缩 79..897，正负方向一致
+    - servo_id: 21
+      name: right_foot_rotation_axis
+      direction: 1
+      neutral_position: 472
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右脚；8091实测机械范围 78..837，建议内缩 116..799，正负方向一致
+    - servo_id: 11
+      name: left_foot_rotation_axis
+      direction: -1
+      neutral_position: 583
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左脚；8091实测机械范围 130..954，建议内缩 171..913，正负方向一致
+    - servo_id: 51
+      name: head_rotation_candidate
+      direction: 1
+      neutral_position: 501
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 脖子；8091实测机械范围 218..774，建议内缩 246..746，正负方向一致

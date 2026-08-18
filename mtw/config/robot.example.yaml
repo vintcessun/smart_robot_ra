@@ -1,0 +1,184 @@
+# 8 路总线舵机人形机器人示例配置
+#
+# 说明：
+#   - min_position / max_position 后续可通过 `mtw scan --save-config` 从舵机读取并更新；
+#   - direction 与关节名称来自机械结构，需按实机核对；
+#   - joints 的顺序即固定的 joint_order，动作与模型文件均以此为准，
+#     不要依赖字典遍历顺序隐式决定关节顺序。
+
+robot:
+    name: eight_servo_biped
+    baudrate: 115200
+    servo_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+safety:
+    min_dt_ms: 200
+    max_dt_ms: 3000
+    default_dt_ms: 800
+    read_retries: 3
+    response_timeout_ms: 50
+    token_timeout_factor: 2.0
+    abort_on_read_failure: true
+    min_voltage_mv: 6000 # 回放期间低于该电压立即急停
+    stall_position_epsilon: 3 # 连续读取位置变化小于该值视为可能堵转
+
+joints:
+    - servo_id: 1
+      name: left_hip_roll
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左髋侧摆
+
+    - servo_id: 2
+      name: left_hip_pitch
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左髋前后摆
+
+    - servo_id: 3
+      name: left_knee_pitch
+      direction: -1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左膝
+
+    - servo_id: 4
+      name: left_ankle_pitch
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左踝
+
+    - servo_id: 5
+      name: right_hip_roll
+      direction: -1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右髋侧摆
+
+    - servo_id: 6
+      name: right_hip_pitch
+      direction: -1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右髋前后摆
+
+    - servo_id: 7
+      name: right_knee_pitch
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右膝
+
+    - servo_id: 8
+      name: right_ankle_pitch
+      direction: -1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右踝
+
+    # 上肢 9-15 (示例通用值; 实机以 robot.calibrated.yaml 为准)
+    - servo_id: 9
+      name: left_shoulder
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左肩(可360°旋转)
+    - servo_id: 10
+      name: left_elbow
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左肘
+    - servo_id: 11
+      name: left_wrist
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 左腕
+    - servo_id: 12
+      name: head
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 头
+    - servo_id: 13
+      name: right_shoulder
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右肩(可360°旋转)
+    - servo_id: 14
+      name: right_elbow
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右肘
+    - servo_id: 15
+      name: right_wrist
+      direction: 1
+      neutral_position: 500
+      min_position: 0
+      max_position: 1000
+      enabled: true
+      position_tolerance: 8
+      max_position_delta: 500
+      notes: 右腕

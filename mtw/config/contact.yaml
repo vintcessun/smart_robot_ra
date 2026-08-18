@@ -1,0 +1,9 @@
+# 脚底接触模型(全部 placeholder/estimated, 待实测校准)
+contact:
+  sliding_friction: {value: 0.9, source: placeholder, confidence: placeholder, range: [0.6, 1.2]}
+  torsional_friction: {value: 0.01, source: placeholder, confidence: placeholder}
+  rolling_friction: {value: 0.001, source: placeholder, confidence: placeholder}
+  condim: {value: 4, source: placeholder, confidence: placeholder}
+  timestep_s: {value: 0.002, unit: s, source: placeholder, confidence: placeholder, range: [0.001, 0.002]}
+  integrator: {value: implicitfast, source: placeholder, confidence: placeholder}
+  notes: "不得用极端摩擦把脚粘在地上; 须测 0.6/0.8/1.0/1.2 观察滑脚与站立"
