@@ -1,0 +1,114 @@
+#include "mr_video.h"
+#include "mr_protocol.h"
+#include "mr_transport.h"
+#include "mjpeg_usb_bridge.h"
+#include "common_utils.h"
+#include "tx_api.h"
+
+/* 上位机默认让板子每 5 帧发 1 帧（camera_mr.py 每 30 秒重发一次 CMD_VIDEO_DIVIDER，
+ * 因为板子重启会回到满速而且不会告诉它）。这里的初值取 1 = 不降速，等上位机来设。 */
+static volatile uint8_t s_divider = 1U;
+static volatile bool    s_enabled = true;
+
+void mr_video_set_enabled(bool enabled)
+{
+    s_enabled = enabled;
+}
+
+void mr_video_set_divider(uint8_t divider)
+{
+    s_divider = (0U == divider) ? 1U : divider;
+}
+
+void mr_video_sender_run(void)
+{
+    uint16_t seq = 0U;
+    uint32_t sent_frames = 0U;
+    uint32_t failed_frames = 0U;
+    uint32_t skipped_frames = 0U;
+    uint32_t oversize_frames = 0U;
+    uint32_t frame_counter = 0U;
+    uint32_t report_tick = tx_time_get();
+
+    while (true)
+    {
+        if (!mr_transport_link_ready())
+        {
+            tx_thread_sleep(10U);
+            continue;
+        }
+
+        uint8_t const * frame = NULL;
+        uint32_t frame_size = 0U;
+        uint32_t frame_id = 0U;
+        uint32_t timestamp_ms = 0U;
+        if (!mjpeg_bridge_claim(&frame, &frame_size, &frame_id, &timestamp_ms))
+        {
+            tx_thread_sleep(1U);
+            continue;
+        }
+
+        /* 降速和关闭都要在 claim/release 之间做，否则乒乓缓冲会一直占着不放。 */
+        frame_counter++;
+        bool const skip = (!s_enabled) || (0U != (frame_counter % s_divider));
+
+        uint32_t const total_frags = (frame_size + MR_MAX_PAYLOAD - 1U) / MR_MAX_PAYLOAD;
+        if (!skip && ((0U == total_frags) || (total_frags > 255U)))
+        {
+            /* frags 是 u8。320x240 的 MJPEG 实测 8~25 KB（6~18 片），触发不了；
+             * 真触发了说明分辨率或画质被调过，宁可丢一帧也不要发出对面解不开的包。 */
+            oversize_frames++;
+            mjpeg_bridge_release();
+            continue;
+        }
+
+        bool frame_ok = true;
+        if (!skip)
+        {
+            for (uint32_t frag = 0U; frag < total_frags; frag++)
+            {
+                uint32_t const offset = frag * MR_MAX_PAYLOAD;
+                uint32_t const remaining = frame_size - offset;
+                uint32_t const chunk = (remaining > MR_MAX_PAYLOAD) ? MR_MAX_PAYLOAD : remaining;
+                if (!mr_send(MR_CHANNEL_VIDEO, MR_KIND_VIDEO, seq,
+                             (uint8_t) frag, (uint8_t) total_frags,
+                             timestamp_ms, &frame[offset], chunk))
+                {
+                    frame_ok = false;
+                    break;
+                }
+                /* 让同优先级的线程插进来。注意 relinquish 只让给同优先级，
+                 * 音频线程之所以能按时跑是因为它优先级更高。 */
+                tx_thread_relinquish();
+            }
+            seq++;
+        }
+        mjpeg_bridge_release();
+
+        if (skip)
+        {
+            skipped_frames++;
+        }
+        else if (frame_ok)
+        {
+            sent_frames++;
+        }
+        else
+        {
+            failed_frames++;
+        }
+
+        uint32_t report_now = tx_time_get();
+        if ((report_now - report_tick) >= TX_TIMER_TICKS_PER_SECOND)
+        {
+            APP_PRINT("MR video sent=%lu failed=%lu skipped=%lu oversize=%lu bridge_drop=%lu div=%u\r\n",
+                      (unsigned long) sent_frames,
+                      (unsigned long) failed_frames,
+                      (unsigned long) skipped_frames,
+                      (unsigned long) oversize_frames,
+                      (unsigned long) mjpeg_bridge_transport_drops(),
+                      (unsigned) s_divider);
+            report_tick = report_now;
+        }
+    }
+}

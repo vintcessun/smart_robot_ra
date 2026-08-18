@@ -14,6 +14,14 @@
             [7] = layer3_switch_gwdi_isr, /* ETHER GWDI0 */
             [8] = layer3_switch_eaei_isr, /* ETHER EAEI0 */
             [9] = layer3_switch_eaei_isr, /* ETHER EAEI1 */
+            /* --- 手工追加：ES8311 音频（SSIE0 全双工 + IIC2 控制口）--- */
+            [10] = ssi_txi_isr, /* SSI0 TXI */
+            [11] = ssi_rxi_isr, /* SSI0 RXI */
+            [12] = ssi_int_isr, /* SSI0 INT (idle/error) */
+            [13] = iic_master_rxi_isr, /* IIC2 RXI */
+            [14] = iic_master_txi_isr, /* IIC2 TXI */
+            [15] = iic_master_tei_isr, /* IIC2 TEI */
+            [16] = iic_master_eri_isr, /* IIC2 ERI */
         };
         #if BSP_FEATURE_ICU_HAS_IELSR
         const bsp_interrupt_event_t g_interrupt_event_link_select[BSP_ICU_VECTOR_NUM_ENTRIES] =
@@ -28,6 +36,14 @@
             [7] = BSP_PRV_VECT_ENUM(EVENT_ETHER_GWDI0,GROUP7), /* ETHER GWDI0 */
             [8] = BSP_PRV_VECT_ENUM(EVENT_ETHER_EAEI0,GROUP8), /* ETHER EAEI0 */
             [9] = BSP_PRV_VECT_ENUM(EVENT_ETHER_EAEI1,GROUP9), /* ETHER EAEI1 */
+            /* --- 手工追加：ES8311 音频 --- */
+            [10] = BSP_PRV_VECT_ENUM(EVENT_SSI0_TXI,GROUP10), /* SSI0 TXI */
+            [11] = BSP_PRV_VECT_ENUM(EVENT_SSI0_RXI,GROUP11), /* SSI0 RXI */
+            [12] = BSP_PRV_VECT_ENUM(EVENT_SSI0_INT,GROUP12), /* SSI0 INT */
+            [13] = BSP_PRV_VECT_ENUM(EVENT_IIC2_RXI,GROUP13), /* IIC2 RXI */
+            [14] = BSP_PRV_VECT_ENUM(EVENT_IIC2_TXI,GROUP14), /* IIC2 TXI */
+            [15] = BSP_PRV_VECT_ENUM(EVENT_IIC2_TEI,GROUP15), /* IIC2 TEI */
+            [16] = BSP_PRV_VECT_ENUM(EVENT_IIC2_ERI,GROUP16), /* IIC2 ERI */
         };
         #endif
         #endif

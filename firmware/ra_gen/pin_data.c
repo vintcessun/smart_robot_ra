@@ -414,12 +414,12 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] = {
     
     {
         .pin = BSP_IO_PORT_07_PIN_08,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PORT_DIRECTION_OUTPUT | (uint32_t) IOPORT_CFG_PORT_OUTPUT_HIGH)
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_IIC)  /* ES8311 SDA (IIC2). EK 模板原为 GPIO 输出高。 */
     },
     
     {
         .pin = BSP_IO_PORT_07_PIN_09,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PORT_DIRECTION_OUTPUT | (uint32_t) IOPORT_CFG_PORT_OUTPUT_LOW)
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_IIC)  /* ES8311 SCL (IIC2). EK 模板原为 GPIO 输出低 -- 上电即把 codec 的 SCL 钉死。 */
     },
     
     {
@@ -439,7 +439,7 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] = {
     
     {
         .pin = BSP_IO_PORT_07_PIN_13,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_LCD_GRAPHICS)
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_GPT1)  /* ES8311 MCLK = GPT2 GTIOC2A，同一信号内部即 SSIE AUDIO_CLK。 */
     },
     
     {

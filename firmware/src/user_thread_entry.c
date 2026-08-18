@@ -3,7 +3,10 @@
 #include "stdio.h"
 #include "stdlib.h"
 #include "ra_usbx_host_uvc_common.h"
-#include "ethernet_camera.h"
+#include "mr_transport.h"
+#include "mr_video.h"
+#include "mr_ctrl.h"
+#include "audio_service.h"
 
 
 extern TX_THREAD ra_usbx_host_uvc_camera;
@@ -48,7 +51,34 @@ void user_thread_entry(void)
         APP_PRINT(" tx_thread_resume(&ra_usbx_host_uvc_camera) = %d\r\n", tx_state);
     }
 
-    /* This thread becomes the Ethernet MJPEG sender.  NetX creates its own
-     * higher-priority IP worker thread; UVC capture continues independently. */
-    ethernet_camera_run();
+    /* 网络必须最先起来：控制线程和音频线程都要往 socket 上发东西。 */
+    UINT const net_status = mr_transport_init();
+    if (NX_SUCCESS != net_status)
+    {
+        APP_PRINT("MR transport init failed: 0x%x\r\n", net_status);
+        while (true)
+        {
+            tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND);
+        }
+    }
+
+    /* 控制口先起来 —— 上位机靠这条线上的 PONG 才认得出这块板，
+     * 认不出来就什么下行命令都不会发过来。 */
+    fsp_err_t err = mr_ctrl_start();
+    if (FSP_SUCCESS != err)
+    {
+        APP_PRINT("MR control thread start failed: 0x%x\r\n", err);
+    }
+
+    /* 音频自带一个线程，内部按 MCLK -> codec -> SSI 的顺序初始化。
+     * 它失败不该拖垮视频，所以只记一行日志继续走。 */
+    err = audio_service_start();
+    if (FSP_SUCCESS != err)
+    {
+        APP_PRINT("Audio service start failed: 0x%x\r\n", err);
+    }
+
+    /* 这个线程本身变成视频发送主循环。NetX 自己有更高优先级的 IP 线程，
+     * UVC 采集也独立跑着，互不影响。 */
+    mr_video_sender_run();
 }
