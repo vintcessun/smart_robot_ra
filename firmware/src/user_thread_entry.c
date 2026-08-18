@@ -8,6 +8,7 @@
 #include "mr_ctrl.h"
 #include "audio_service.h"
 #include "ui_thread_entry.h"
+#include "board_selftest.h"
 
 
 extern TX_THREAD ra_usbx_host_uvc_camera;
@@ -51,6 +52,10 @@ void user_thread_entry(void)
 
         APP_PRINT(" tx_thread_resume(&ra_usbx_host_uvc_camera) = %d\r\n", tx_state);
     }
+
+    /* 外接模块自检要在 mr_transport_init() 之前跑：那之后 RMAC 会接管
+     * P414/P415，位翻转的 MDIO 就用不了了。 */
+    board_selftest_run();
 
     /* 网络必须最先起来：控制线程和音频线程都要往 socket 上发东西。 */
     UINT const net_status = mr_transport_init();

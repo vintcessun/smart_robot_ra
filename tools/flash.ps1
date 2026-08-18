@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     通过板载 J-Link 把固件烧进 RA8P1。
 
@@ -43,7 +43,7 @@ if (-not $File) {
 $script = Join-Path $env:TEMP "ra8p1_flash.jlink"
 if ($Probe) {
     @"
-device R7KA8P1KFLCAC
+device R7KA8P1KF_CPU0
 si SWD
 speed $SpeedKHz
 connect
@@ -53,7 +53,7 @@ exit
 } else {
     Write-Host "烧录：$File" -ForegroundColor Cyan
     @"
-device R7KA8P1KFLCAC
+device R7KA8P1KF_CPU0
 si SWD
 speed $SpeedKHz
 connect

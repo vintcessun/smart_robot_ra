@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     读板子的 SEGGER RTT 日志（固件里的 APP_PRINT 走这条路）。
 
@@ -31,7 +31,7 @@ if (-not $jlink) { throw "找不到 JLink.exe" }
 
 $script = Join-Path $env:TEMP "ra8p1_rtt.jlink"
 @"
-device R7KA8P1KFLCAC
+device R7KA8P1KF_CPU0
 si SWD
 speed $SpeedKHz
 connect

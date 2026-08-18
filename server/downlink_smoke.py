@@ -140,13 +140,22 @@ async def main() -> int:
         print("\n== 3b. 开小游戏 ==")
         # 游戏顺序必须跟固件的 GAMES 一致：下发的是**下标**，错位了就是"说玩三子
         # 棋、开出来打地鼠"，而且两边都不会报错。所以直接读固件源码交叉核对。
-        firmware = (Path(__file__).parents[1] / "src" / "games" / "mod.rs").read_text(
-            encoding="utf-8"
-        )
-        match = re.search(r"pub const GAMES: \[&str; \d+\] = \[(.*?)\];", firmware, re.S)
-        fw_games = re.findall(r'"([^"]+)"', match.group(1)) if match else []
-        check("游戏顺序跟固件一致", fw_games == mr.GAMES,
-              f"固件={fw_games} 上位机={mr.GAMES}")
+        #
+        # RA8P1 这一版固件不渲染小游戏（屏幕上只跑触摸画板），没有可对照的名字列表
+        # —— firmware/src/mr_protocol.h 里只钉住了 MR_GAME_COUNT，那一项由
+        # tools/check_protocol_mirror.py 检查。所以这里改成：源码在就严格对，不在
+        # 就明确跳过。**不要**因为找不到 ESP32 时代的 src/games/mod.rs 就抛异常，
+        # 那会把后面的下行路由断言一起带走 —— 那才是这个用例真正要守的东西。
+        games_rs = Path(__file__).parents[1] / "src" / "games" / "mod.rs"
+        if games_rs.is_file():
+            firmware = games_rs.read_text(encoding="utf-8")
+            match = re.search(r"pub const GAMES: \[&str; \d+\] = \[(.*?)\];", firmware, re.S)
+            fw_games = re.findall(r'"([^"]+)"', match.group(1)) if match else []
+            check("游戏顺序跟固件一致", fw_games == mr.GAMES,
+                  f"固件={fw_games} 上位机={mr.GAMES}")
+        else:
+            print("  ⚠ 跳过「游戏顺序跟固件一致」：本版 RA8P1 固件不渲染小游戏，"
+                  "个数由 tools/check_protocol_mirror.py 钉住")
 
         for want_name, want_index in [("三子棋", 0), ("打地鼠", 2)]:
             result = await tools.dispatch("open_game", {"game": want_name}, bus)
