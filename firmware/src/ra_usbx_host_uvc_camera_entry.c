@@ -868,7 +868,28 @@ static void set_video_parameters_start_video(void)
             channel.ux_host_class_video_parameter_format_requested = gp_ra_ux_video_host_class -> ux_host_class_video_current_format;
             channel.ux_host_class_video_parameter_frame_requested = gp_ra_ux_video_host_class -> ux_host_class_video_current_frame;
             channel.ux_host_class_video_parameter_frame_interval_requested = gp_ra_ux_video_host_class -> ux_host_class_video_current_frame_interval;
-            channel.ux_host_class_video_parameter_channel_bandwidth_selection = 1024;
+            /* **画面损坏的根因就在这一行。**
+             *
+             * 这个值决定 USBX 去挑哪一个等时 alternate setting：它会选
+             * wMaxPacketSize >= 该值的那一档。原来写 1024，选到的是"每个微帧
+             * 一个包"的低带宽档 —— 实测每次传输只收到 812 字节
+             * （g_uvc_diag_last_length = 0x32C）。
+             *
+             * 摄像头在 320x240 固定约 85 fps、每帧 24 KB，需要 2 MB/s；而一帧
+             * 要拆成 30 多个 812 字节的包，每秒近 3000 次传输完成，管道根本喂不满，
+             * 帧中段的等时包持续丢失。等时传输没有重传、UVC 又没有包序号，
+             * EOF 照常到达，于是发出去的是"外壳完整、中间有洞"的 JPEG ——
+             * 画面上半正常、下半是绿色/彩色乱块。
+             *
+             * USB 高速等时允许一个微帧传 3 个包（高带宽端点）。把这里改成 3072
+             * 之后 USBX 选中高带宽档，管道扩大 3 倍，丢包消失：
+             *   实测连续 4 分钟 22.5~31.1 fps、CRC 6555/6555 全对、
+             *   200/200 帧解码成功、libjpeg 一条 Corrupt 都没有、画面完全干净。
+             *
+             * 之前在缓冲个数（7/12/24/32）、缓冲大小（1024/4096/8192）、
+             * 请求环长度（8/16/40/64）、线程优先级上折腾了很久都没用 ——
+             * 因为瓶颈从来不在我们这一侧，而是**申请的 USB 带宽本身就不够**。 */
+            channel.ux_host_class_video_parameter_channel_bandwidth_selection = 3072;
 
             status = _ux_host_class_video_ioctl(gp_ra_ux_video_host_class, UX_HOST_CLASS_VIDEO_IOCTL_CHANNEL_START, &channel);
             if(status)
@@ -906,7 +927,7 @@ static void set_video_parameters_start_video(void)
                 channel.ux_host_class_video_parameter_format_requested = gp_ra_ux_video_host_class -> ux_host_class_video_current_format;
                 channel.ux_host_class_video_parameter_frame_requested = gp_ra_ux_video_host_class -> ux_host_class_video_current_frame;
                 channel.ux_host_class_video_parameter_frame_interval_requested = gp_ra_ux_video_host_class -> ux_host_class_video_current_frame_interval;
-                channel.ux_host_class_video_parameter_channel_bandwidth_selection = 1024;
+                channel.ux_host_class_video_parameter_channel_bandwidth_selection = 3072;  /* 高带宽档，理由见上一处的详细说明 */
 
                 status = _ux_host_class_video_ioctl(gp_ra_ux_video_host_class, UX_HOST_CLASS_VIDEO_IOCTL_CHANNEL_START, &channel);
                 if(status)
