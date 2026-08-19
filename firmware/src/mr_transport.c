@@ -15,9 +15,24 @@
  * 换网络的时候只要改这三行。上位机地址只是**默认值** —— 控制口收到任何一个
  * 包之后就改成实际来源（见 mr_ctrl_receive），所以 PC 的地址变了也能自愈，
  * 只要 PC 先往 udp/2233 发一个 CMD_PING。 */
-#define RA8P1_IP_ADDRESS       IP_ADDRESS(10, 142, 195, 60)
+/* DHCP 拿不到、网段也探不到时用的兜底地址 = **直连 PC** 那一套。
+ *
+ * 想清楚一件事：回退是在 DHCP 已经失败的前提下才走到的。DHCP 失败就意味着
+ * 转接器没在帮忙 —— 那把地址设成转接器 LAN 网段里的某个值是自相矛盾的，
+ * 转接器真要是好好的，DHCP 本来就成功了。所以回退应该服务于"把转接器整个
+ * 绕开"：网线直插 PC 的网口。
+ *
+ * 这套在 rtt_final.log（8/19 13:10）里实测跑通过：板子 192.168.1.10/24、
+ * PC 192.168.1.123/24，同一网段，不需要网关。
+ *
+ * 之前这里填过 10.142.195.60（"转接器是透明网桥"时代的假设）和 192.168.8.161
+ * （转接器 LAN），两个都不对，而且老的回退路径连网关都没设。 */
+#define RA8P1_IP_ADDRESS       IP_ADDRESS(192, 168, 1, 10)
 #define RA8P1_NETMASK          IP_ADDRESS(255, 255, 255, 0)
-#define PC_IP_ADDRESS_DEFAULT  IP_ADDRESS(10, 142, 195, 34)
+/* 直连时和 PC 同网段，本来不需要网关；填 PC 自己是为了万一对面是台路由器
+ * 也能把包送出去，不会因为没路由被直接丢掉。 */
+#define RA8P1_GATEWAY          IP_ADDRESS(192, 168, 1, 123)
+#define PC_IP_ADDRESS_DEFAULT  IP_ADDRESS(192, 168, 1, 123)
 
 #define NETWORK_PACKET_SIZE    (1536U)
 /* 三条通道共用这一个池：视频每帧十几个分片、音频每秒 50 包、控制口零星。
@@ -123,13 +138,17 @@ static bool mr_probe_subnets(ULONG * p_found_self, ULONG * p_found_gateway)
          * 板子就该能直接 ping 通那边的网关(.185)和 PC(.34)。第一轮漏了它，
          * 结果扫完 16 个"常见网段"什么也没证明。 */
         {10, 142, 195},
+        /* 第二个是转接器上次真用过的 LAN 网段，命中率最高。 */
+        {192, 168, 8},
         {192, 168, 0}, {192, 168, 1}, {192, 168, 2}, {192, 168, 3},
-        {192, 168, 4}, {192, 168, 8}, {192, 168, 10}, {192, 168, 16},
+        {192, 168, 4}, {192, 168, 10}, {192, 168, 16},
         {192, 168, 31}, {192, 168, 43}, {192, 168, 50}, {192, 168, 100},
         {192, 168, 123}, {10, 0, 0}, {10, 10, 10}, {172, 20, 10},
     };
-    /* 1/254/100 是常见网关；185 和 34 是这次热点的真实网关和 PC 地址。 */
-    static uint8_t const gateway_hosts[] = {1U, 254U, 100U, 185U, 34U};
+    /* 1/254/100 是常见网关；185 和 34 是热点那边的网关和 PC 地址；
+     * 123 是网线直插 PC 时 PC 该配的地址。**探到 PC 本身也算命中** ——
+     * 我们要的是"能跟上位机通"，不是"找到一台路由器"。 */
+    static uint8_t const gateway_hosts[] = {1U, 254U, 100U, 185U, 34U, 123U};
 
     APP_PRINT("[网段探测] 开始扫 %u 个候选网段…\r\n",
               (unsigned) (sizeof(candidates) / sizeof(candidates[0])));
@@ -147,8 +166,20 @@ static bool mr_probe_subnets(ULONG * p_found_self, ULONG * p_found_gateway)
             ULONG const gw = IP_ADDRESS(candidates[i][0], candidates[i][1],
                                         candidates[i][2], gateway_hosts[g]);
             NX_PACKET * p_reply = NULL;
-            if (NX_SUCCESS == nx_icmp_ping(&g_mr_ip, gw, (CHAR *) "mr", 2U,
-                                           &p_reply, 40U))
+            /* 试两次、每次等 150 ms。原来是一次 40 ms —— 那 40 ms 要同时覆盖
+             * ARP 解析和 ICMP 往返，第一次接触一个网段时经常不够，一次不中
+             * 就判这个网段死掉太草率了。 */
+            UINT ping = nx_icmp_ping(&g_mr_ip, gw, (CHAR *) "mr", 2U, &p_reply, 150U);
+            if (NX_SUCCESS != ping)
+            {
+                if (NULL != p_reply)
+                {
+                    (void) nx_packet_release(p_reply);
+                    p_reply = NULL;
+                }
+                ping = nx_icmp_ping(&g_mr_ip, gw, (CHAR *) "mr", 2U, &p_reply, 150U);
+            }
+            if (NX_SUCCESS == ping)
             {
                 if (NULL != p_reply)
                 {
@@ -164,7 +195,7 @@ static bool mr_probe_subnets(ULONG * p_found_self, ULONG * p_found_gateway)
         }
     }
 
-    APP_PRINT("[网段探测] 16 个候选网段都没有应答\r\n");
+    APP_PRINT("[网段探测] 候选网段都没有应答\r\n");
     return false;
 }
 
@@ -180,6 +211,9 @@ uint32_t mr_uptime_ms(void)
     uint32_t const remainder = (uint32_t) (ticks % TX_TIMER_TICKS_PER_SECOND);
     return (seconds * 1000U) + ((remainder * 1000U) / TX_TIMER_TICKS_PER_SECOND);
 }
+
+/* 定义在本文件后面，这里先声明一下给 DHCP 等待循环用。 */
+bool mr_transport_link_ready(void);
 
 UINT mr_transport_init(void)
 {
@@ -311,7 +345,9 @@ UINT mr_transport_init(void)
                 {
                     break;
                 }
-                APP_PRINT("DHCP 等待中 %us…\r\n", (unsigned) ((i + 1U) * 5U));
+                APP_PRINT("DHCP 等待中 %us… link=%u\r\n",
+                          (unsigned) ((i + 1U) * 5U),
+                          (unsigned) (mr_transport_link_ready() ? 1U : 0U));
             }
             if (NX_SUCCESS == wait)
             {
@@ -341,6 +377,8 @@ UINT mr_transport_init(void)
                 else
                 {
                     (void) nx_ip_address_set(&g_mr_ip, RA8P1_IP_ADDRESS, RA8P1_NETMASK);
+                    /* 没有网关的话，发往 PC(10.142.195.34) 的包会被直接丢掉。 */
+                    (void) nx_ip_gateway_address_set(&g_mr_ip, RA8P1_GATEWAY);
                 }
             }
         }
@@ -348,6 +386,8 @@ UINT mr_transport_init(void)
         {
             (void) nx_dhcp_delete(&g_mr_dhcp);
             (void) nx_ip_address_set(&g_mr_ip, RA8P1_IP_ADDRESS, RA8P1_NETMASK);
+                    /* 没有网关的话，发往 PC(10.142.195.34) 的包会被直接丢掉。 */
+                    (void) nx_ip_gateway_address_set(&g_mr_ip, RA8P1_GATEWAY);
         }
     }
 #else
@@ -364,6 +404,8 @@ UINT mr_transport_init(void)
         else
         {
             (void) nx_ip_address_set(&g_mr_ip, RA8P1_IP_ADDRESS, RA8P1_NETMASK);
+                    /* 没有网关的话，发往 PC(10.142.195.34) 的包会被直接丢掉。 */
+                    (void) nx_ip_gateway_address_set(&g_mr_ip, RA8P1_GATEWAY);
         }
     }
 #endif
@@ -429,6 +471,8 @@ UINT mr_transport_init(void)
     ULONG live_addr = 0U;
     ULONG live_mask = 0U;
     (void) nx_ip_address_get(&g_mr_ip, &live_addr, &live_mask);
+    APP_PRINT("以太网链路 link=%u（0=网线/PHY 没通，1=物理层好的）\r\n",
+              (unsigned) (mr_transport_link_ready() ? 1U : 0U));
     APP_PRINT("MR v1 up: %u.%u.%u.%u/%u (%s) -> PC %u.%u.%u.%u  video:%u audio:%u ctrl:%u\r\n",
               (unsigned) ((live_addr >> 24) & 0xFF), (unsigned) ((live_addr >> 16) & 0xFF),
               (unsigned) ((live_addr >> 8) & 0xFF), (unsigned) (live_addr & 0xFF),
@@ -535,10 +579,12 @@ void mr_transport_dump_stats(void)
     (void) nx_packet_pool_info_get(&g_mr_packet_pool, &pool_total, &pool_free,
                                    &pool_empty, &pool_susp, &pool_bad);
 
-    APP_PRINT("NETX  video_tx=%lu(%luB) audio_tx=%lu | ip_tx=%lu tx_drop=%lu frag_tx=%lu | pool %lu/%lu empty=%lu\r\n",
+    /* ip_rx 是这里最要紧的一个数：网线另一头只要是台活着的设备，板子就一定
+     * 会收到广播（ARP、别人的 DHCP）。ip_rx 长期为 0 = 那头是哑的。 */
+    APP_PRINT("NETX  video_tx=%lu(%luB) audio_tx=%lu | ip_tx=%lu ip_rx=%lu tx_drop=%lu | pool %lu/%lu empty=%lu\r\n",
               (unsigned long) sent, (unsigned long) bytes_sent,
               (unsigned long) a_sent,
-              (unsigned long) ip_tx, (unsigned long) ip_tx_drop, (unsigned long) ip_frag_tx,
+              (unsigned long) ip_tx, (unsigned long) ip_rx, (unsigned long) ip_tx_drop,
               (unsigned long) pool_free, (unsigned long) pool_total,
               (unsigned long) pool_empty);
 }

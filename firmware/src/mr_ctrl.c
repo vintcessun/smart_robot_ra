@@ -320,6 +320,9 @@ void mr_ctrl_run(void)
                       (unsigned long) s_rx_packets,
                       (unsigned long) s_rx_dropped,
                       (unsigned long) s_unknown_cmds);
+            /* 这条一定要在控制线程里打：原来只有视频在发的时候才打，而
+             * 视频要先听到上位机 —— 网络不通的时候恰恰一次都执行不到。 */
+            mr_transport_dump_stats();
             last_report = now;
         }
     }
