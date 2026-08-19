@@ -67,6 +67,10 @@ volatile uint32_t g_uvc_diag_soft_recovery_count;
 volatile uint32_t g_uvc_diag_add_count;
 /* 完成回调里按指针认不出缓冲的次数（原来的写法遇到这种情况会静默丢掉一个缓冲）。 */
 volatile uint32_t g_uvc_diag_index_miss_count;
+/* 进入 requeue_transfer 的次数，和 processed_count 对比找漏掉的分支。 */
+volatile uint32_t g_uvc_diag_enter_requeue;
+/* 环失步后做"中止+全量重挂"自愈的次数。 */
+volatile uint32_t g_uvc_diag_resync_count;
 /* 完成顺序的轮转下标，认不出指针时用它兜底。 */
 static volatile uint8_t g_uvc_next_complete;
 volatile uint32_t g_uvc_diag_ring_start;
@@ -107,7 +111,22 @@ extern TX_THREAD ra_usbx_host_uvc_uninit_init;
 
 ULONG buffer_index;
 UCHAR *buffer_ptr[MAX_NUM_BUFFERS];
-static UCHAR g_uvc_transfer_buffers[MAX_NUM_BUFFERS][4096] BSP_ALIGN_VARIABLE(32);
+/* 每个传输缓冲的大小。
+ *
+ * **必须等于协商出来的等时 payload（这颗摄像头是 1024）。** 原来是 4096，
+ * 于是一次传输完成时缓冲里装着好几个 UVC 包，而下面的解析只剥掉**第一个**包
+ * 的 12 字节头，把后面那些包的头当成 JPEG 数据一起塞进帧里，同时也漏掉了
+ * 它们各自的 EOF/FID 标志。实测 completed_length 出现过 2156 字节，
+ * 正好说明一个缓冲里不止一个包。 */
+/* 试过按协商 payload 设成 1024（想验证"一个缓冲里装多个 UVC 包"的猜想），
+ * 结果一帧都出不来 —— 24 个缓冲只剩 24 KB 缓冲量、约 8 ms，太薄了。
+ * 要真验证那个猜想，得同时把缓冲个数提到近百，而环长度提到 64 时又会整体变差，
+ * 所以先退回 4096。这条线索记在 docs/hardware-test-log.md 里备查。 */
+#define UVC_TRANSFER_BUFFER_BYTES (4096U)
+/* 等时端点每个包的最大字节数（ux_host_class_video_max_payload_get 实测 1024）。
+ * 一个 4096 的传输缓冲里就是按这个步长排着最多 4 个 UVC 包。 */
+#define UVC_ISO_PACKET_BYTES      (1024U)
+static UCHAR g_uvc_transfer_buffers[MAX_NUM_BUFFERS][UVC_TRANSFER_BUFFER_BYTES] BSP_ALIGN_VARIABLE(32);
 UINT packetno=0;
 volatile ULONG g_uvc_frame_count;
 volatile ULONG g_uvc_last_frame_size;
@@ -202,6 +221,7 @@ void ra_usbx_host_uvc_camera_entry(void)
     uint32_t total_bytes = 0;
     bool capture_active = false;
     uint8_t capture_fid = 0U;
+    uint32_t requeue_attempts = 0U;
 
     g_detach_attach = false;
 
@@ -355,28 +375,47 @@ void ra_usbx_host_uvc_camera_entry(void)
                         ms_start = (uint32_t) ((tx_time_get() * 1000UL) / TX_TIMER_TICKS_PER_SECOND);
                     }
 
-                    p_uvc_stream_header = (uvc_stream_header_t *) buffer_ptr[completed_index];
+                /* 一个传输缓冲里可能装着**多个** UVC 包。
+                 *
+                 * 等时端点协商出来的 payload 是 1024 字节，而我们的缓冲是 4096，
+                 * 所以 USBX 一次完成会把好几个包按 1024 的步长排在缓冲里，
+                 * 每个包各自带 12 字节头。原来的代码只把缓冲首地址当成一个包、
+                 * 只剥掉第一个头，于是后面那些包的头被当作 JPEG 数据塞进帧里
+                 * （帧长度还是对的，但内容从某处开始全乱 —— 实测就是上面一条
+                 * 正常、下面全是彩色条块），而且它们各自的 EOF/FID 标志也丢了。
+                 *
+                 * 这里按 1024 的步长逐包解析。最后一个包可能不满，用剩余长度截断。 */
+                for (uint32_t pkt_off = 0U; pkt_off < completed_length; pkt_off += UVC_ISO_PACKET_BYTES)
+                {
+                    uint32_t const pkt_len = ((completed_length - pkt_off) > UVC_ISO_PACKET_BYTES)
+                                             ? UVC_ISO_PACKET_BYTES : (completed_length - pkt_off);
+                    if (pkt_len < 2U)
+                    {
+                        break;
+                    }
+                    p_uvc_stream_header = (uvc_stream_header_t *) (buffer_ptr[completed_index] + pkt_off);
                     if (p_uvc_stream_header->bmHeaderInfo & UVC_STREAM_HEADER_HEADERINFO_ERR)
                     {
                         capture_active = false;
                         frame_bytes_sent = 0U;
                         mjpeg_bridge_reset_capture();
                         g_uvc_dropped_frame_count++;
-                        goto requeue_transfer;
+                        /* 只跳过这一个包 —— 原来是 goto requeue_transfer，会把同一个缓冲里后面几个好包一起丢掉。 */
+                        continue;
                     }
 
                     uint32_t const header_length = p_uvc_stream_header->bHeaderLength;
-                    if ((header_length < 2U) || (header_length > completed_length))
+                    if ((header_length < 2U) || (header_length > pkt_len))
                     {
                         capture_active = false;
                         frame_bytes_sent = 0U;
                         mjpeg_bridge_reset_capture();
                         g_uvc_dropped_frame_count++;
-                        goto requeue_transfer;
+                        continue;
                     }
 
-                    jpeg_stream.p_pointer = buffer_ptr[completed_index] + header_length;
-                    jpeg_stream.size      = completed_length - header_length;
+                    jpeg_stream.p_pointer = buffer_ptr[completed_index] + pkt_off + header_length;
+                    jpeg_stream.size      = pkt_len - header_length;
 
                     if (0 != jpeg_stream.size)
                     {
@@ -421,7 +460,7 @@ void ra_usbx_host_uvc_camera_entry(void)
                                     frame_bytes_sent = 0U;
                                     mjpeg_bridge_reset_capture();
                                     g_uvc_dropped_frame_count++;
-                                    goto requeue_transfer;
+                                    continue;
                                 }
                             }
 
@@ -430,7 +469,7 @@ void ra_usbx_host_uvc_camera_entry(void)
                                 capture_active = false;
                                 frame_bytes_sent = 0U;
                                 g_uvc_dropped_frame_count++;
-                                goto requeue_transfer;
+                                continue;
                             }
                             frame_bytes_sent += append_size;
 
@@ -448,9 +487,29 @@ void ra_usbx_host_uvc_camera_entry(void)
                             }
                         }
                     }
+                }   /* 逐包循环结束 */
                 }
 
 requeue_transfer:
+                /* 进入重新挂回的次数。稳态下必须等于 processed_count ——
+                 * 每取出一个完成通知就必须挂回一个缓冲。两者的差就是漏掉的分支。 */
+                g_uvc_diag_enter_requeue++;
+                /* 连续失败计数：USBX 那个等时请求环会和现实失步，失步之后
+                 * transfer_buffer_add 永远返回 UX_MEMORY_ARRAY_FULL，这个 do/while
+                 * 就变成死循环 —— 实测取流线程就是这么卡死的。
+                 *
+                 * 实测证据（冻结时读板上计数器）：
+                 *   enter_requeue == processed（每个完成通知都进了这里，没有漏分支）
+                 *   真实在飞缓冲 = add_count - callback_count = 8
+                 *   而环的索引却是 start+1 == end，判定为满
+                 * 也就是说索引和现实差了三十多格。索引只由 add（推进 start）和
+                 * 完成回调（推进 end）改动，两者本该 1:1，实测就是会漂。
+                 *
+                 * 与其继续追那几格是怎么漂的，这里用 USBX 自己提供的接口做自愈：
+                 * ABORT_IN_PIPE 会中止所有已挂的请求并把两个索引**一起归零**
+                 * （见 ux_host_class_video_ioctl.c），归零之后重新挂满所有缓冲，
+                 * 环和现实就重新对齐了。 */
+                requeue_attempts = 0U;
                 do
                 {
                     status = ux_host_class_video_transfer_buffer_add(gp_ra_ux_video_host_class,
@@ -471,6 +530,49 @@ requeue_transfer:
                                 gp_ra_ux_video_host_class->ux_host_class_video_transfer_request_end_index;
                         }
                         tx_thread_sleep(1U);
+
+                        /* 连续 20 次（约 20 ms）挂不上就认定环已失步，做一次
+                         * 中止 + 全量重挂。20 ms 远长于正常的一次瞬时排队，
+                         * 又远短于让管道饿死所需的时间。 */
+                        requeue_attempts++;
+                        if ((requeue_attempts >= 20U) && (NULL != gp_ra_ux_video_host_class))
+                        {
+                            requeue_attempts = 0U;
+                            g_uvc_diag_resync_count++;
+
+                            (void) _ux_host_class_video_ioctl(gp_ra_ux_video_host_class,
+                                                              UX_HOST_CLASS_VIDEO_IOCTL_ABORT_IN_PIPE,
+                                                              UX_NULL);
+
+                            /* 中止之后在飞的传输全没了，我们自己的记账也要清干净：
+                             * 完成环、信号量、以及采集中的半截帧。 */
+                            capture_active = false;
+                            frame_bytes_sent = 0U;
+                            mjpeg_bridge_reset_capture();
+                            {
+                                FSP_CRITICAL_SECTION_DEFINE;
+                                FSP_CRITICAL_SECTION_ENTER;
+                                g_uvc_completed_read = 0U;
+                                g_uvc_completed_write = 0U;
+                                g_uvc_next_complete = 0U;
+                                FSP_CRITICAL_SECTION_EXIT;
+                            }
+                            while (TX_SUCCESS == tx_semaphore_get(&g_uvc_transfer_complete, TX_NO_WAIT))
+                            {
+                                /* 丢掉中止过程中产生的完成通知。 */
+                            }
+
+                            for (uint32_t rb = 0U; rb < ARR_EL_COUNT(buffer_ptr); rb++)
+                            {
+                                if (UX_SUCCESS == ux_host_class_video_transfer_buffer_add(
+                                        gp_ra_ux_video_host_class, buffer_ptr[rb]))
+                                {
+                                    g_uvc_diag_add_count++;
+                                }
+                            }
+                            /* 重挂完就别再纠结这一个缓冲了，回到主循环等新的完成通知。 */
+                            status = UX_SUCCESS;
+                        }
                     }
                     else
                     {

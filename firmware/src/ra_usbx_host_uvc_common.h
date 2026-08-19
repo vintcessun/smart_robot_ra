@@ -64,7 +64,7 @@
  *
  * 24 x 4096 = 96 KB，比原来的 28 KB 多 68 KB，这块板子余量足够。
  * 缓冲多 = 应用晚一点也不会让管道空掉，是治条块的关键。 */
-#define MAX_NUM_BUFFERS  24
+#define MAX_NUM_BUFFERS  7
 
 typedef struct uvc_stream_header_struct
 {

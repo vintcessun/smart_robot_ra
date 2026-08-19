@@ -405,7 +405,7 @@ extern UCHAR _ux_system_host_class_video_name[];
  * #ifndef 守卫的默认值，本工程没有 ux_user.h、也没定义
  * UX_INCLUDE_USER_DEFINE_FILE，所以直接改这里最省事也最不容易漏。 */
 #ifndef UX_HOST_CLASS_VIDEO_TRANSFER_REQUEST_COUNT
-#define UX_HOST_CLASS_VIDEO_TRANSFER_REQUEST_COUNT                                          40
+#define UX_HOST_CLASS_VIDEO_TRANSFER_REQUEST_COUNT                                          16
 #endif
 
 typedef struct UX_HOST_CLASS_VIDEO_INTERFACE_HEADER_DESCRIPTOR_STRUCT
