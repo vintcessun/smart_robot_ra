@@ -117,6 +117,10 @@ void servo_uart_callback(uart_callback_args_t * p_args)
         case UART_EVENT_ERR_FRAMING:
         case UART_EVENT_ERR_OVERFLOW:
         case UART_EVENT_BREAK_DETECT:
+            /* 这个标志必须置上：不置的话 servo_send() 末尾那句
+             * `s_tx_error ? ABORTED : SUCCESS` 永远走 SUCCESS，总线接错线、
+             * 波特率不对全都会被报成"发送成功"。 */
+            s_tx_error = true;
             g_servo_tx_errors++;
             break;
 
