@@ -103,6 +103,18 @@ extern TX_THREAD ra_usbx_host_uvc_uninit_init;
  * 描述符里 320x240 只列了 82987 一个间隔，所以下面的
  * PIC_DESCRIPTOR_FRAME_INTERVAL 保持 82987 不动，让代码走"先按描述符选中
  * 格式和帧，再单独发一次 Probe/Commit 设真实帧率"那条兜底路径。 */
+/* 24 fps = 416666 x 100ns。用户的底线帧率就是 24。
+ *
+ * 这颗摄像头 320x240 只登记了 82987（约 120 fps）一档，2.4 MB/s 的等时流
+ * 在这条链路上撑不住 —— 每帧中段的包会丢，画面下半部缺数据。UVC 的
+ * Probe/Commit 通常接受描述符里没登记的间隔，下面的
+ * PIC_DESCRIPTOR_FRAME_INTERVAL 保持 82987，让代码走"先按描述符选中格式和帧，
+ * 再单独 Probe/Commit 设真实帧率"那条兜底路径。
+ * 判据看 g_uvc_frame_count 的增长速率，不能看 PC 端到达速率。 */
+/* 实测这颗摄像头**不接受**描述符里没登记的间隔：设成 416666(24fps) 之后
+ * g_uvc_frame_count 仍然按约 85 fps 增长，Probe/Commit 的兜底路径对它无效。
+ * 所以只能用它登记的 82987（约 120 fps）。降帧率这条路在这颗摄像头上走不通，
+ * 要降只能换一档描述符里真有的分辨率（1024x768@30fps 等）。 */
 #define PIC_FRAME_INTERVAL              (82987U)
 #define PIC_DESCRIPTOR_FRAME_INTERVAL   (82987U)
 
