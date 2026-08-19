@@ -71,6 +71,8 @@ volatile uint32_t g_uvc_diag_index_miss_count;
 volatile uint32_t g_uvc_diag_enter_requeue;
 /* 环失步后做"中止+全量重挂"自愈的次数。 */
 volatile uint32_t g_uvc_diag_resync_count;
+/* 完成通知顺序和挂回顺序不一致的次数。 */
+volatile uint32_t g_uvc_diag_out_of_order;
 /* 完成顺序的轮转下标，认不出指针时用它兜底。 */
 static volatile uint8_t g_uvc_next_complete;
 volatile uint32_t g_uvc_diag_ring_start;
@@ -138,6 +140,9 @@ UCHAR *buffer_ptr[MAX_NUM_BUFFERS];
 /* 等时端点每个包的最大字节数（ux_host_class_video_max_payload_get 实测 1024）。
  * 一个 4096 的传输缓冲里就是按这个步长排着最多 4 个 UVC 包。 */
 #define UVC_ISO_PACKET_BYTES      (1024U)
+/* 采集侧整帧抽取：每 N 帧只认真收 1 帧。摄像头固定约 85 fps，
+ * 3 -> 约 28 fps，高于底线 24 fps。 */
+#define UVC_CAPTURE_DIVIDER       (3U)
 static UCHAR g_uvc_transfer_buffers[MAX_NUM_BUFFERS][UVC_TRANSFER_BUFFER_BYTES] BSP_ALIGN_VARIABLE(32);
 UINT packetno=0;
 volatile ULONG g_uvc_frame_count;
@@ -234,6 +239,8 @@ void ra_usbx_host_uvc_camera_entry(void)
     bool capture_active = false;
     uint8_t capture_fid = 0U;
     uint32_t requeue_attempts = 0U;
+    uint32_t capture_frame_seq = 0U;
+    bool skip_this_frame = false;
 
     g_detach_attach = false;
 
@@ -458,6 +465,21 @@ void ra_usbx_host_uvc_camera_entry(void)
                             frame_bytes_sent = 0U;
                             capture_fid = packet_fid;
                             capture_active = true;
+
+                            /* 采集侧的整帧抽取。
+                             *
+                             * 这颗摄像头 320x240 只有 82987（约 120 fps）一档，
+                             * 不接受别的间隔（实测设 24 fps 无效，仍按 85 fps 出帧）。
+                             * 2 MB/s 的等时流我们接不住，丢的是**帧内部**的包 ——
+                             * EOF 照常到，于是发出去的是"外壳完整、中间有洞"的 JPEG，
+                             * 画面下半部缺数据。
+                             *
+                             * 与其每一帧都收一半，不如**整帧整帧地丢**：只认真收
+                             * 1/UVC_CAPTURE_DIVIDER 帧，被丢的那些连 memcpy 都省掉，
+                             * 线程就有余力把要留的那一帧完整收下来。
+                             * 85/3 ≈ 28 fps，高于底线 24 fps。 */
+                            capture_frame_seq++;
+                            skip_this_frame = (0U != (capture_frame_seq % UVC_CAPTURE_DIVIDER));
                         }
 
                         if (capture_active)
@@ -474,6 +496,18 @@ void ra_usbx_host_uvc_camera_entry(void)
                                     g_uvc_dropped_frame_count++;
                                     continue;
                                 }
+                            }
+
+                            if (skip_this_frame)
+                            {
+                                /* 这一帧整帧丢掉：不 memcpy、不发布，只把 EOF 走完，
+                                 * 好让 FID/边界状态保持正确。 */
+                                if (is_eof)
+                                {
+                                    capture_active = false;
+                                    frame_bytes_sent = 0U;
+                                }
+                                continue;
                             }
 
                             if (!mjpeg_bridge_append(payload, append_size))
@@ -690,6 +724,13 @@ VOID ra_ux_host_uvc_transfer_completion_callback(UX_TRANSFER *transfer_request)
     {
         g_uvc_diag_index_miss_count++;
         buffer_index_found = g_uvc_next_complete;
+    }
+    else if (buffer_index_found != g_uvc_next_complete)
+    {
+        /* 完成通知**乱序**了：我们按固定顺序把缓冲挂回去，完成顺序本该一致。
+         * 不一致意味着取流线程会按错误顺序把 4 KB 的块拼进 JPEG —— 语法仍然
+         * 合法（libjpeg 不报错），但画面是一条条错开的色带。 */
+        g_uvc_diag_out_of_order++;
     }
     g_uvc_next_complete = (uint8_t) ((buffer_index_found + 1U) % MAX_NUM_BUFFERS);
 
