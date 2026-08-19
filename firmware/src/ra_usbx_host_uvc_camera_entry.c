@@ -65,9 +65,25 @@ _Bool g_detach_attach;
 
 extern TX_THREAD ra_usbx_host_uvc_uninit_init;
 
+/* 分辨率必须选摄像头描述符里真有的那一档，随便填 USBX 会拒绝 Probe/Commit。
+ * 这颗摄像头 MJPEG 一共 7 档（开机日志会全部打出来）：
+ *   1920x1080@333333  1280x720@166666  1280x1024@333333
+ *   640x480@83263     800x600@166666   1024x768@333333   320x240@82987
+ * 间隔单位是 100 ns，83263 约等于 120 fps。 */
 #define PIC_WIDTH                       (320U)
 #define PIC_HEIGHT                      (240U)
-#define PIC_FRAME_INTERVAL              (82987U)
+/* 30 fps（间隔单位 100 ns）。
+ *
+ * **不要用描述符里那个 82987（= 120 fps）。** 那个帧率下 USBX 主机端跟不上，
+ * 会在一帧的中间丢掉负载，而 EOF 照常到达 —— 于是拼出来的 JPEG 外壳是完整的
+ * （FFD8 开头、FFD9 结尾、能解码成 320x240），中间却有洞：画面上面一小截正常、
+ * 下面全是绿色乱块，解码器报 "extraneous bytes before marker 0xd9" 和
+ * "bad Huffman code"。实测 378 帧全都是这样。
+ *
+ * 描述符里 320x240 只列了 82987 一个间隔，所以下面的
+ * PIC_DESCRIPTOR_FRAME_INTERVAL 保持 82987 不动，让代码走"先按描述符选中
+ * 格式和帧，再单独发一次 Probe/Commit 设真实帧率"那条兜底路径。 */
+#define PIC_FRAME_INTERVAL              (333333U)
 #define PIC_DESCRIPTOR_FRAME_INTERVAL   (82987U)
 
 
