@@ -385,8 +385,27 @@ extern UCHAR _ux_system_host_class_video_name[];
 #define UX_HOST_CLASS_VIDEO_PROBE_COMMIT_MIN_VERSION                                        32
 #define UX_HOST_CLASS_VIDEO_PROBE_COMMIT_MAX_VERSION                                        33
 
+/* ---- 本工程的改动：8 -> 40 --------------------------------------------------
+ *
+ * 这是等时传输请求的环形队列长度，**可用容量是它减一**
+ * （见 ux_host_class_video_transfer_buffer_add.c：start_index+1 撞上 end_index
+ * 就返回 UX_MEMORY_ARRAY_FULL）。原值 8 的可用容量正好是 7，而应用侧
+ * MAX_NUM_BUFFERS 也是 7 —— 队列被跑成常满，一点余量都没有。
+ *
+ * 实测后果（板上诊断计数器，跑了约 45 分钟）：
+ *     callback_count      2,699,016
+ *     requeue_fail_count    614,628   <- 23% 的重新入队直接失败，错误码 0x1A
+ *                                        (UX_MEMORY_ARRAY_FULL)
+ * 失败之后应用只能 sleep(1ms) 重试，这 1 毫秒里管道是空的，等时传输的负载
+ * 直接丢掉 —— 表现就是画面上大片条块（EOF 照常到达，所以拼出来的 JPEG
+ * 外壳完整、能解码，中间却缺了数据）。再赶上一次完成通知丢失（500 ms 超时），
+ * 就会走 UVC 的恢复路径，恢复失败之后取流永久停住。
+ *
+ * 提到 40（可用 39）给应用侧的 24 个缓冲留出足够余量。这个头文件里是
+ * #ifndef 守卫的默认值，本工程没有 ux_user.h、也没定义
+ * UX_INCLUDE_USER_DEFINE_FILE，所以直接改这里最省事也最不容易漏。 */
 #ifndef UX_HOST_CLASS_VIDEO_TRANSFER_REQUEST_COUNT
-#define UX_HOST_CLASS_VIDEO_TRANSFER_REQUEST_COUNT                                          8
+#define UX_HOST_CLASS_VIDEO_TRANSFER_REQUEST_COUNT                                          40
 #endif
 
 typedef struct UX_HOST_CLASS_VIDEO_INTERFACE_HEADER_DESCRIPTOR_STRUCT

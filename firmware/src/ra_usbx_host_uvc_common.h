@@ -54,7 +54,17 @@
 #define UVC_JPEG_DATA_FLAG_MID                 (1U << 1)
 #define UVC_JPEG_DATA_FLAG_EOF                 (1U << 0)
 
-#define MAX_NUM_BUFFERS  7
+/* 同时挂在 USBX 等时管道上的接收缓冲个数（每个 4096 字节，见
+ * ra_usbx_host_uvc_camera_entry.c 的 g_uvc_transfer_buffers）。
+ *
+ * 原值 7 正好等于 USBX 那个环形队列的可用容量（UX_HOST_CLASS_VIDEO_
+ * TRANSFER_REQUEST_COUNT 原为 8，可用 7），于是队列常满、23% 的重新入队
+ * 直接失败，管道频繁跑空 —— 画面出条块，最后取流整个停住。详见
+ * ux_host_class_video.h 里那段说明。
+ *
+ * 24 x 4096 = 96 KB，比原来的 28 KB 多 68 KB，这块板子余量足够。
+ * 缓冲多 = 应用晚一点也不会让管道空掉，是治条块的关键。 */
+#define MAX_NUM_BUFFERS  24
 
 typedef struct uvc_stream_header_struct
 {

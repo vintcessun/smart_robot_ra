@@ -43,7 +43,12 @@ typedef struct st_uvc_completed_buffer
     ULONG   length;
 } uvc_completed_buffer_t;
 
-#define UVC_COMPLETION_QUEUE_LENGTH (4U)
+/* 传输完成通知从回调传给取流线程的环形队列。
+ * 必须跟得上同时在飞的缓冲数（MAX_NUM_BUFFERS = 24）—— 原值 4 是配 7 个缓冲的，
+ * 缓冲提上去之后这里不跟着提，回调一次多投几个就会溢出
+ * （g_uvc_diag_queue_overflow_count 会涨），溢出等于把一整个已收到的
+ * 传输块丢掉，画面同样出条块。 */
+#define UVC_COMPLETION_QUEUE_LENGTH (32U)
 static volatile uvc_completed_buffer_t g_uvc_completed[UVC_COMPLETION_QUEUE_LENGTH];
 static volatile uint8_t g_uvc_completed_write;
 static volatile uint8_t g_uvc_completed_read;
@@ -55,6 +60,8 @@ volatile uint32_t g_uvc_diag_last_add_status;
 volatile uint32_t g_uvc_diag_last_length;
 volatile uint32_t g_uvc_diag_recovery_count;
 volatile uint32_t g_uvc_diag_soft_recovery_count;
+volatile uint32_t g_uvc_diag_ring_start;
+volatile uint32_t g_uvc_diag_ring_end;
 
 ULONG g_frame_intervals[16];
 
@@ -83,7 +90,7 @@ extern TX_THREAD ra_usbx_host_uvc_uninit_init;
  * 描述符里 320x240 只列了 82987 一个间隔，所以下面的
  * PIC_DESCRIPTOR_FRAME_INTERVAL 保持 82987 不动，让代码走"先按描述符选中
  * 格式和帧，再单独发一次 Probe/Commit 设真实帧率"那条兜底路径。 */
-#define PIC_FRAME_INTERVAL              (333333U)
+#define PIC_FRAME_INTERVAL              (82987U)
 #define PIC_DESCRIPTOR_FRAME_INTERVAL   (82987U)
 
 
@@ -438,6 +445,17 @@ requeue_transfer:
                     {
                         g_uvc_diag_requeue_fail_count++;
                         g_uvc_diag_last_add_status = status;
+                        /* 把 USBX 那个环形队列的生产/消费指针记下来 —— 失败时只有
+                         * 这两个数能说明是队列真的满了，还是消费端 end_index
+                         * 卡住不再推进了（见 ux_host_class_video_transfer_request_callback.c：
+                         * 端点状态一旦不是 PENDING 就直接 return，end_index 从此不动）。 */
+                        if (NULL != gp_ra_ux_video_host_class)
+                        {
+                            g_uvc_diag_ring_start =
+                                gp_ra_ux_video_host_class->ux_host_class_video_transfer_request_start_index;
+                            g_uvc_diag_ring_end =
+                                gp_ra_ux_video_host_class->ux_host_class_video_transfer_request_end_index;
+                        }
                         tx_thread_sleep(1U);
                     }
                 } while ((status != UX_SUCCESS) && (NULL != gp_ra_ux_video_host_class));
@@ -732,6 +750,31 @@ static void set_video_parameters_start_video(void)
     }
     APP_PRINT ("Video Streaming Started, negotiated payload=%lu...\r\n ",
                (unsigned long) ux_host_class_video_max_payload_get(gp_ra_ux_video_host_class));
+
+    /* 把 USBX 那个等时请求环的两个索引强行对齐到 0 —— **这一步是必须的**。
+     *
+     * 环是这么用的：ux_host_class_video_transfer_buffer_add() 推进
+     * start_index（生产），完成回调 _ux_host_class_video_transfer_request_callback()
+     * 推进 end_index（消费），而 add 判满的条件是 start+1 == end。
+     *
+     * 问题出在启动次序上：ux_host_class_video_start() 会把两个索引清零，但
+     * **清零之前已经提交给硬件的那些传输，它们的完成回调是在清零之后才到的**，
+     * 每来一个 end_index 就前进一格，却没有任何 add 与之配对。上面那段
+     * "drain 信号量" 又把这些完成通知丢掉了，所以应用也不会补回来。
+     * 结果 end 永久领先 start，最终 start+1 == end 恒成立 ——
+     * 之后每一次 add 都返回 UX_MEMORY_ARRAY_FULL，取流彻底死掉。
+     *
+     * 实测（J-Link 直读活着的结构体，偏移取自 DWARF）：
+     *   开机 20 秒   start=22 end=24
+     *   再过 25 秒   start=37 end=38   <- 写指针落到读指针后面
+     *   再过 25 秒   start=37 end=38   <- 一格没动，冻死
+     * 对应的应用侧计数是 requeue_fail 一路涨到 39 万次、错误码全是 0x1A。
+     *
+     * 在这里清零是安全的：此刻管道里一个我们自己的传输都还没提交
+     * （下面那个 for 才提交），而清零之前的残留完成通知刚被 drain 掉。 */
+    gp_ra_ux_video_host_class->ux_host_class_video_transfer_request_start_index = 0;
+    gp_ra_ux_video_host_class->ux_host_class_video_transfer_request_end_index   = 0;
+
     /* Send all of our transfer requests to USBX. */
     for (i = 0; i < ARR_EL_COUNT(buffer_ptr); i++)
     {
