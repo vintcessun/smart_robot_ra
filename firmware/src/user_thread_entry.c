@@ -23,7 +23,7 @@
  *
  * 证实了的话解法是给 JUSB 口单独供电（全景照片里那个充电宝多半就是干这个的）。
  */
-#define DIAG_NO_CAMERA (1)
+#define DIAG_NO_CAMERA (0)
 
 /* 音频服务总开关，见下面 audio_service_start() 处的说明。 */
 #ifndef AUDIO_SERVICE_ENABLE

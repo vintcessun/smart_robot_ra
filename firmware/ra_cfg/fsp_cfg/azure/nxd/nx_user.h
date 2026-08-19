@@ -561,6 +561,21 @@ void srand (unsigned int);
 #define NX_POP3_MAX_USERNAME                       (40)
 #define NX_POP3_MAX_PASSWORD                       (20)
 
+/* ---- 本工程的改动 ----------------------------------------------------------
+ *
+ * 让 DHCP 客户端用**我们自己**的包池，而不是 NX_DHCP 结构体内部那个。
+ *
+ * 不开这个宏的话，nx_dhcp_create() 会在结构体内部自建一个包池，而那个池在这里
+ * 是坏的：一发 DHCP 请求就 HardFault ——
+ *   _nx_dhcp_send_request_internal -> _nx_packet_allocate
+ *   CFSR=0x00008200（精确总线错误），BFAR=0x08C6E37A（野指针）
+ * 开了之后改成由应用调 nx_dhcp_packet_pool_set() 把池交给它，
+ * 见 src/mr_transport.c。
+ *
+ * 注意这个宏会改变 NX_DHCP 结构体的布局，所以必须定义在这里（nx_user.h 被
+ * nx_port.h 强制包含，驱动和应用两边看到的定义才一致），不能只在某个 .c 里定义。 */
+#define NX_DHCP_CLIENT_USER_CREATE_PACKET_POOL
+
 #ifdef __cplusplus
 }
 #endif

@@ -250,7 +250,7 @@ UINT mr_transport_init(void)
  *
  * 现在改用下面的 mr_probe_subnets()：只用 ICMP + ARP，没有这些依赖。 */
 #ifndef MR_TRY_DHCP
- #define MR_TRY_DHCP (0)
+ #define MR_TRY_DHCP (1)
 #endif
 
 #if MR_TRY_DHCP
@@ -262,6 +262,12 @@ UINT mr_transport_init(void)
     APP_PRINT("DHCP create=0x%x\r\n", dhcp_create);
     if (NX_SUCCESS == dhcp_create)
     {
+        /* 必须在 start 之前把包池交给它 —— nx_user.h 里开了
+         * NX_DHCP_CLIENT_USER_CREATE_PACKET_POOL，客户端就不再自建池了，
+         * 不给它池的话发请求时会拿着空指针去 allocate。 */
+        UINT const pool_set = nx_dhcp_packet_pool_set(&g_mr_dhcp, &g_mr_packet_pool);
+        APP_PRINT("DHCP packet_pool_set=0x%x\r\n", pool_set);
+
         UINT const dhcp_started = nx_dhcp_start(&g_mr_dhcp);
         APP_PRINT("DHCP start=0x%x，最多等 40 秒\r\n", dhcp_started);
         if (NX_SUCCESS == dhcp_started)
