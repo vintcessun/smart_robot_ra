@@ -136,10 +136,56 @@ void audio_playback_flush(void)
     s_spk_tail = s_spk_head;
 }
 
+/* 诊断开关：把 TX 换成本地生成的 440 Hz 方波，绕开播放环、ADPCM 解码和网络。
+ *
+ * 用来把「喇叭放出来是杂音」这件事二分：
+ *   · 方波也是杂音  -> SSIE 和 ES8311 之间的 I2S 格式/位对齐不对，跟数据无关；
+ *   · 方波是干净的哔声 -> 问题在我们的数据通路（播放环 / ADPCM / 网络重采样）。
+ * 波形照抄参考实现 tmp/es8311_startup_fix/audio_service.c 的 audio_fill_melody()：
+ * 方波、±8000，注释里写明"故意用方波，让哔声盖过板子的底噪"。 */
+#ifndef AUDIO_TX_TEST_TONE
+ #define AUDIO_TX_TEST_TONE (0)
+#endif
+
+#if AUDIO_TX_TEST_TONE
+static uint32_t s_test_phase_q16;
+
+/* 直流模式：由外部（音频线程）设定，用来认出哪根引脚才是 MCU 的 I2S 数据输出。
+ * 0 = 正常 440 Hz 方波；1 = 恒送 0x0000；2 = 恒送 0xFFFF(-1)。
+ * 数据线上的比特跟着走，所以送全 0 时发送脚必然恒低、送全 1 时必然恒高；
+ * 而由 codec 驱动的那根接收脚不会跟着我们变。 */
+static volatile uint32_t s_test_dc_mode;
+
+static void audio_fill_test_tone(int16_t * p_dst_mono)
+{
+    uint32_t const mode = s_test_dc_mode;
+    if (0U != mode)
+    {
+        int16_t const dc = (1U == mode) ? (int16_t) 0x0000 : (int16_t) 0xFFFF;
+        for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+        {
+            p_dst_mono[i] = dc;
+        }
+        return;
+    }
+    for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+    {
+        p_dst_mono[i]      = (0U == (s_test_phase_q16 & 0x8000U)) ? 8000 : -8000;
+        /* 实际 LRCK 是 15944 Hz（GPTCLK 300M/49 = 6.122M MCLK，再 /384），不是 16000。
+         * 差 0.35%，对听感无所谓，这里按实际值算相位增量。 */
+        s_test_phase_q16  += (440U * 65536U) / 15944U;
+    }
+}
+#endif
+
 /* 在 ISR 里取一块单声道数据；不够就补静音。 */
 static void spk_pop_block(int16_t * p_dst_mono)
 {
     uint32_t const want = AUDIO_MONO_BYTES_PER_BLOCK;
+#if AUDIO_TX_TEST_TONE
+    audio_fill_test_tone(p_dst_mono);
+    return;
+#endif
     if (spk_fill() < want)
     {
 #if AUDIO_CONGRATS_LOOP
@@ -219,6 +265,36 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
     /* TX_EMPTY 时数据还在发送 FIFO 里。只重装 TX，抢在欠载停掉 BCLK 之前。 */
     if (I2S_EVENT_TX_EMPTY == p_args->event)
     {
+#if AUDIO_TX_TEST_TONE
+        /* 参考实现 tmp/es8311_startup_fix/audio_service.c 里 AUDIO_MELODY_ENABLE
+         * 那条分支的写法，一字不改地照搬：严格两块交替，**先把下一块 DTC 装好、
+         * 再去填刚发完的那块**，RX 完全不参与放音时序。
+         *
+         * 这是那份代码里唯一被真机验证过喇叭出声的路径；我原来抄的是它的 #else
+         * 分支（在 RX_FULL 里准备 TX），那条从来没验证过放音。 */
+        uint32_t const old_tx  = s_tx_active;
+        uint32_t const tone_tx = old_tx ^ 1U;
+        s_tx_active = tone_tx;
+        fsp_err_t const tone_err = g_audio_i2s.p_api->write(g_audio_i2s.p_ctrl,
+                                                            s_tx_audio[tone_tx],
+                                                            AUDIO_BYTES_PER_BLOCK);
+        g_es8311_diag[5] = (uint32_t) tone_err;
+        if (FSP_SUCCESS == tone_err)
+        {
+            audio_fill_test_tone(s_mono_scratch);
+            int16_t * const p_out = s_tx_audio[old_tx];
+            for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+            {
+                p_out[2U * i]        = s_mono_scratch[i];
+                p_out[(2U * i) + 1U] = s_mono_scratch[i];
+            }
+        }
+        else
+        {
+            s_streaming = false;
+        }
+        return;
+#else
         uint32_t next_tx = s_tx_active;
         if (s_tx_prepared >= 0)
         {
@@ -236,6 +312,7 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
         {
             s_streaming = false;
         }
+#endif
     }
 
     /* RX_FULL 表示这一块收满了。先立刻重装 RX，再处理刚收完的那块。 */
@@ -426,6 +503,32 @@ static void audio_thread_entry(ULONG input)
         }
     }
 
+    /* 在 SSI 启动**之前**把 codec 寄存器读回来。
+     *
+     * 放在这里而不是放音开始之后：BCLK/LRCK 一跑起来这块板的 I2C 读就不可靠
+     * （参考实现的注释里写死了这一条，实测在流跑起来之后 16 个寄存器里 15 个
+     * 读失败）。此刻只有 MCLK 在动，读得回来。 */
+    {
+        static uint8_t const snapshot_regs[16] = {
+            0x00U, 0x01U, 0x02U, 0x09U, 0x0AU, 0x0DU, 0x0EU, 0x12U,
+            0x13U, 0x14U, 0x15U, 0x16U, 0x17U, 0x1BU, 0x44U, 0xFCU,
+        };
+        (void) es8311_codec_post_clock_enable();
+        APP_PRINT("[ES8311 寄存器回读 / SSI 启动前]\r\n");
+        for (uint32_t i = 0U; i < 16U; i += 4U)
+        {
+            APP_PRINT("  ");
+            for (uint32_t j = i; j < (i + 4U); j++)
+            {
+                uint32_t const entry = g_es8311_reg_snapshot[j];
+                APP_PRINT("R%02X=%02X%s  ", (unsigned) snapshot_regs[j],
+                          (unsigned) (entry & 0xFFU),
+                          (0U == ((entry >> 16U) & 0xFFU)) ? "" : "(读失败)");
+            }
+            APP_PRINT("\r\n");
+        }
+    }
+
     memset(s_tx_audio, 0, sizeof(s_tx_audio));
     s_tx_active = 0U;
     s_rx_active = 0U;
@@ -433,10 +536,27 @@ static void audio_thread_entry(ULONG input)
     s_tx_prepared = -1;
     s_streaming = true;
 
+#if AUDIO_TX_TEST_TONE
+    /* 只发不收，照参考实现 AUDIO_MELODY_ENABLE 那条"喇叭验证"路径。
+     * 那份代码里只有这条被真机验证过能出声；全双工的 writeRead 那条没有。
+     * 先把第一块填成方波，否则头一块发出去的是 memset 的静音。 */
+    audio_fill_test_tone(s_mono_scratch);
+    for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+    {
+        s_tx_audio[0][2U * i]        = s_mono_scratch[i];
+        s_tx_audio[0][(2U * i) + 1U] = s_mono_scratch[i];
+        s_tx_audio[1][2U * i]        = s_mono_scratch[i];
+        s_tx_audio[1][(2U * i) + 1U] = s_mono_scratch[i];
+    }
+    err = g_audio_i2s.p_api->write(g_audio_i2s.p_ctrl,
+                                   s_tx_audio[s_tx_active],
+                                   AUDIO_BYTES_PER_BLOCK);
+#else
     err = g_audio_i2s.p_api->writeRead(g_audio_i2s.p_ctrl,
                                        s_tx_audio[s_tx_active],
                                        s_rx_audio[s_rx_active],
                                        AUDIO_BYTES_PER_BLOCK);
+#endif
     g_es8311_diag[5] = (uint32_t) err;
     if (FSP_SUCCESS != err)
     {
@@ -478,8 +598,103 @@ static void audio_thread_entry(ULONG input)
         }
     }
 
+    /* BCLK/LRCK 起来之后把 codec 的关键寄存器读回来。
+     *
+     * 这一步在移植时被漏掉了：参考实现里有 es8311_codec_post_clock_enable()，
+     * 我们从来没调用过。而我们又（有意地）去掉了初始化时的读回校验
+     * （repeated-start 偶发 abort 会挡住全部寄存器写），于是写进去的配置到底
+     * 有没有生效**一直没人验证过** —— 现在喇叭不响、codec 的数据输出脚
+     * P406 恒高，正需要这份快照来判定是"没写进去"还是"写进去了但不工作"。 */
+    {
+        static uint8_t const snapshot_regs[16] = {
+            0x00U, 0x01U, 0x02U, 0x09U, 0x0AU, 0x0DU, 0x0EU, 0x12U,
+            0x13U, 0x14U, 0x15U, 0x16U, 0x17U, 0x1BU, 0x44U, 0xFCU,
+        };
+        (void) es8311_codec_post_clock_enable();
+        APP_PRINT("[ES8311 寄存器回读]\r\n");
+        for (uint32_t i = 0U; i < 16U; i += 4U)
+        {
+            APP_PRINT("  ");
+            for (uint32_t j = i; j < (i + 4U); j++)
+            {
+                uint32_t const entry = g_es8311_reg_snapshot[j];
+                APP_PRINT("R%02X=%02X%s  ", (unsigned) snapshot_regs[j],
+                          (unsigned) (entry & 0xFFU),
+                          (0U == ((entry >> 16U) & 0xFFU)) ? "" : "(读失败)");
+            }
+            APP_PRINT("\r\n");
+        }
+    }
+
     APP_PRINT("ES8311 ready: 16k/16bit/mono, 20ms blocks -> udp/%u\r\n",
               (unsigned) MR_PORT_AUDIO);
+
+    /* I2S 四根线的实际电平采样。
+     *
+     * 为什么需要它：驱动层的计数全是干净的（TX_EMPTY 和 RX_FULL 一样多、
+     * IDLE=0、write 返回成功），但喇叭不出声、麦克风一直顶满量程。软件这一侧
+     * 已经和验证过的参考实现逐字段对完了，剩下唯一没验证过的假设就是
+     * 「这四根线真的接在这四个引脚上、而且真的在动」。
+     *
+     * R_IOPORT_PinRead 读的是 PIDR，引脚在外设模式下照样能读，所以这个采样
+     * 不打断 SSI。判读：
+     *   · BCK/WS 是 MCU 主模式输出，必须两种电平都出现；恒定 = SSIE 没驱动出来
+     *   · DI 是 codec 的 SDOUT 进来，恒定 = codec 没在发（没收到时钟或线没接）
+     *   · DO 是 MCU 送出去的数据，恒定 = 我们没发出去
+     * 采样是软件定时的，会和 510 kHz 的 BCLK 混叠，所以只看"有没有翻转"，
+     * 不看占空比。 */
+    {
+        static bsp_io_port_pin_t const probe_pins[] = {
+            BSP_IO_PORT_04_PIN_03, BSP_IO_PORT_04_PIN_04,
+            BSP_IO_PORT_04_PIN_05, BSP_IO_PORT_04_PIN_06,
+            BSP_IO_PORT_07_PIN_13,
+        };
+        static char const * const probe_names[] = {
+            "P403 BCK", "P404 WS ", "P405 DI ", "P406 DO ", "P713 MCK",
+        };
+        APP_PRINT("[I2S 引脚] 每根采样 256 次：\r\n");
+        for (uint32_t p = 0U; p < (sizeof(probe_pins) / sizeof(probe_pins[0])); p++)
+        {
+            uint32_t highs = 0U;
+            for (uint32_t i = 0U; i < 256U; i++)
+            {
+                bsp_io_level_t level = BSP_IO_LEVEL_LOW;
+                if (FSP_SUCCESS == R_IOPORT_PinRead(&g_ioport_ctrl, probe_pins[p], &level))
+                {
+                    highs += (BSP_IO_LEVEL_HIGH == level) ? 1U : 0U;
+                }
+            }
+            APP_PRINT("  %s : 高 %3u/256  -> %s\r\n", probe_names[p], (unsigned) highs,
+                      ((0U == highs) || (256U == highs)) ? "恒定，没翻转" : "在翻转");
+        }
+
+#if AUDIO_TX_TEST_TONE
+        /* 直流辨认：送全 0 再送全 1，看哪根线跟着我们走。
+         * 跟着变的那根才是 MCU 的 I2S 数据输出（SSITXD0）。 */
+        APP_PRINT("[直流辨认] 送 0x0000 / 0xFFFF，看谁跟着变：\r\n");
+        for (uint32_t mode = 1U; mode <= 2U; mode++)
+        {
+            s_test_dc_mode = mode;
+            tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 2U);   /* 等两块缓冲都换成直流 */
+            APP_PRINT("  送 %s :", (1U == mode) ? "0x0000" : "0xFFFF");
+            for (uint32_t p = 0U; p < 4U; p++)
+            {
+                uint32_t highs = 0U;
+                for (uint32_t i = 0U; i < 256U; i++)
+                {
+                    bsp_io_level_t level = BSP_IO_LEVEL_LOW;
+                    if (FSP_SUCCESS == R_IOPORT_PinRead(&g_ioport_ctrl, probe_pins[p], &level))
+                    {
+                        highs += (BSP_IO_LEVEL_HIGH == level) ? 1U : 0U;
+                    }
+                }
+                APP_PRINT("  %s=%3u", probe_names[p], (unsigned) highs);
+            }
+            APP_PRINT("\r\n");
+        }
+        s_test_dc_mode = 0U;
+#endif
+    }
 
     uint16_t seq = 0U;
     uint32_t report_tick = tx_time_get();

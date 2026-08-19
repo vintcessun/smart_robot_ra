@@ -17,7 +17,10 @@
 param(
     [int]$Seconds = 0,
     [string]$Out,
-    [int]$SpeedKHz = 1000
+    [int]$SpeedKHz = 1000,
+    # 附上之后先复位再放行。不加这个开关只会 attach + go，板子还在原来的位置
+    # 继续跑，**开机那几行早就冲出 RTT 缓冲了**，想看初始化日志必须加 -Reset。
+    [switch]$Reset
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,11 +33,13 @@ $jlink = @(
 if (-not $jlink) { throw "找不到 JLink.exe" }
 
 $script = Join-Path $env:TEMP "ra8p1_rtt.jlink"
+$resetLine = if ($Reset) { "r`n" } else { "" }
 @"
 device R7KA8P1KF_CPU0
 si SWD
 speed $SpeedKHz
 connect
+$resetLine
 g
 "@ | Set-Content -Encoding ASCII $script
 
