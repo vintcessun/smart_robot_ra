@@ -23,7 +23,12 @@
  *
  * 证实了的话解法是给 JUSB 口单独供电（全景照片里那个充电宝多半就是干这个的）。
  */
-#define DIAG_NO_CAMERA (0)
+#define DIAG_NO_CAMERA (1)
+
+/* 音频服务总开关，见下面 audio_service_start() 处的说明。 */
+#ifndef AUDIO_SERVICE_ENABLE
+ #define AUDIO_SERVICE_ENABLE (0)
+#endif
 
 extern TX_THREAD ra_usbx_host_uvc_camera;
 /* User Thread entry function */
@@ -125,14 +130,17 @@ void user_thread_entry(void)
 
     /* 音频自带一个线程，内部按 MCLK -> codec -> SSI 的顺序初始化。
      * 它失败不该拖垮视频，所以只记一行日志继续走。 */
-#if 0   /* 对照实验：暂时不启动音频，看视频是否恢复 */
-    APP_PRINT("[对照实验] 音频未启动\r\n");
-#else
+    /* 音频总开关。ES8311 那条链路还没查完（喇叭出来是杂音，见
+     * docs/hardware-test-log.md 第四轮），先关掉，免得干扰网络和摄像头的调试。
+     * 查完之后把这里改回 1。 */
+#if AUDIO_SERVICE_ENABLE
     err = audio_service_start();
     if (FSP_SUCCESS != err)
     {
         APP_PRINT("Audio service start failed: 0x%x\r\n", err);
     }
+#else
+    APP_PRINT("[配置] 音频已禁用（AUDIO_SERVICE_ENABLE=0）\r\n");
 #endif
 
     /* 触摸屏：屏幕可能压根没接，所以它自己会重试、失败也不影响别人。

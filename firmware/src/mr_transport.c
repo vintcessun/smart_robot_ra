@@ -3,11 +3,21 @@
 #include "ethernet_data.h"
 #include "dp83848_phy.h"
 #include "common_utils.h"
+#include "nxd_dhcp_client.h"
 #include <string.h>
 
-#define RA8P1_IP_ADDRESS       IP_ADDRESS(169, 254, 1, 10)   /* 临时：配合 PC 的 link-local 网段做端到端验证 */
-#define RA8P1_NETMASK          IP_ADDRESS(255, 255, 0, 0)
-#define PC_IP_ADDRESS_DEFAULT  IP_ADDRESS(169, 254, 113, 49)
+/* 板子和上位机的地址。
+ *
+ * 现在网线不直连 PC 了：板子接的是一个无线转有线的转接器，PC 走 WiFi，
+ * 两边都在热点那个 10.142.195.0/24 网段上（PC = .34，网关 = .185）。
+ * 转接器是透明网桥，不发地址，所以板子这边写静态地址。
+ *
+ * 换网络的时候只要改这三行。上位机地址只是**默认值** —— 控制口收到任何一个
+ * 包之后就改成实际来源（见 mr_ctrl_receive），所以 PC 的地址变了也能自愈，
+ * 只要 PC 先往 udp/2233 发一个 CMD_PING。 */
+#define RA8P1_IP_ADDRESS       IP_ADDRESS(10, 142, 195, 60)
+#define RA8P1_NETMASK          IP_ADDRESS(255, 255, 255, 0)
+#define PC_IP_ADDRESS_DEFAULT  IP_ADDRESS(10, 142, 195, 34)
 
 #define NETWORK_PACKET_SIZE    (1536U)
 /* 三条通道共用这一个池：视频每帧十几个分片、音频每秒 50 包、控制口零星。
@@ -19,6 +29,10 @@
 static NX_PACKET_POOL g_mr_packet_pool;
 static NX_IP          g_mr_ip;
 static NX_UDP_SOCKET  g_mr_socket[3];
+static NX_DHCP        g_mr_dhcp;
+static bool           g_mr_dhcp_active;
+/* 网段探测命中的网关，0 表示没探到。留给日志和后续排查用。 */
+static ULONG          g_probe_gateway;
 
 /* 上位机地址。默认写死，收到任何一个控制包之后改成实际来源 —— 这样 PC 换 IP
  * 也能继续下发，而不是对着一个不存在的地址发。 */
@@ -32,6 +46,100 @@ static uint8_t g_mr_ip_stack[NETWORK_IP_STACK_SIZE]
 static uint8_t g_mr_arp_cache[NETWORK_ARP_CACHE_SIZE] BSP_ALIGN_VARIABLE(4);
 
 static UINT const g_mr_port[3] = {MR_PORT_VIDEO, MR_PORT_AUDIO, MR_PORT_CTRL};
+
+/* 覆盖 newlib 的 rand()/srand()。
+ *
+ * NetX Duo 的 DHCP 客户端用 NX_RAND()，而 NX_RAND 默认就是 rand()。这套
+ * newlib-nano + ThreadX 的配置里 rand() 用不了 —— 反汇编看得很清楚：
+ *
+ *     2022576: ldr  r0, [pc, #72]
+ *     2022578: bl   2021d0c <__assert_func>
+ *
+ * 它进去先撞断言，而 FSP 的 __assert_func（bsp_common.c:276）是
+ * `__BKPT(0); while(1){}`。实测现象就是 nx_dhcp_create() 一调进去再也不返回，
+ * PC 停在 __assert_func、LR 指向 rand。
+ *
+ * 这两个符号在 newlib 里是弱的，工程里定义强符号就能顶掉。DHCP 只拿它做
+ * 事务 ID（xid）和重试退避的抖动，不需要密码学强度，一个 LCG 足够。
+ * 种子混进 tx_time_get()，免得每次上电的 xid 都一样。 */
+static uint32_t g_rand_state = 1U;
+
+void srand(unsigned int seed)
+{
+    g_rand_state = (uint32_t) seed;
+}
+
+int rand(void)
+{
+    if (1U == g_rand_state)
+    {
+        g_rand_state ^= (uint32_t) tx_time_get() + 0x9E3779B9U;
+    }
+    /* glibc 那套经典 LCG 常数，取高 31 位（低位周期太短）。 */
+    g_rand_state = (g_rand_state * 1103515245U) + 12345U;
+    return (int) ((g_rand_state >> 1) & 0x7FFFFFFFU);
+}
+
+/* 网段自动探测。
+ *
+ * 用在"网线接了个无线转有线的转接器，但不知道它用哪个网段"的场景：
+ * 那东西既不桥接（PC 给板子配同网段静态地址后 ARP 都解析不到）、也不发 DHCP
+ * （板子 DISCOVER 了 40 秒没人理）。与其猜，不如让板子挨个网段试一遍：
+ * 每个候选网段给自己配一个 .222，然后 ping 该网段几个最常见的网关地址。
+ * 谁应答，谁就是转接器的 LAN。
+ *
+ * 候选表覆盖常见的家用路由/随身路由/手机热点默认网段。 */
+static bool mr_probe_subnets(ULONG * p_found_self, ULONG * p_found_gateway)
+{
+    static uint8_t const candidates[][3] = {
+        /* 第一个必须是 PC 现在所在的热点网段：如果转接器其实是透明网桥，
+         * 板子就该能直接 ping 通那边的网关(.185)和 PC(.34)。第一轮漏了它，
+         * 结果扫完 16 个"常见网段"什么也没证明。 */
+        {10, 142, 195},
+        {192, 168, 0}, {192, 168, 1}, {192, 168, 2}, {192, 168, 3},
+        {192, 168, 4}, {192, 168, 8}, {192, 168, 10}, {192, 168, 16},
+        {192, 168, 31}, {192, 168, 43}, {192, 168, 50}, {192, 168, 100},
+        {192, 168, 123}, {10, 0, 0}, {10, 10, 10}, {172, 20, 10},
+    };
+    /* 1/254/100 是常见网关；185 和 34 是这次热点的真实网关和 PC 地址。 */
+    static uint8_t const gateway_hosts[] = {1U, 254U, 100U, 185U, 34U};
+
+    APP_PRINT("[网段探测] 开始扫 %u 个候选网段…\r\n",
+              (unsigned) (sizeof(candidates) / sizeof(candidates[0])));
+
+    for (uint32_t i = 0U; i < (sizeof(candidates) / sizeof(candidates[0])); i++)
+    {
+        ULONG const self = IP_ADDRESS(candidates[i][0], candidates[i][1],
+                                      candidates[i][2], 222);
+        (void) nx_ip_address_set(&g_mr_ip, self, IP_ADDRESS(255, 255, 255, 0));
+        /* 换网段之后旧的 ARP 条目全作废，不清的话下一轮可能拿到脏结果。 */
+        (void) nx_arp_dynamic_entries_invalidate(&g_mr_ip);
+
+        for (uint32_t g = 0U; g < (sizeof(gateway_hosts) / sizeof(gateway_hosts[0])); g++)
+        {
+            ULONG const gw = IP_ADDRESS(candidates[i][0], candidates[i][1],
+                                        candidates[i][2], gateway_hosts[g]);
+            NX_PACKET * p_reply = NULL;
+            if (NX_SUCCESS == nx_icmp_ping(&g_mr_ip, gw, (CHAR *) "mr", 2U,
+                                           &p_reply, 40U))
+            {
+                if (NULL != p_reply)
+                {
+                    (void) nx_packet_release(p_reply);
+                }
+                APP_PRINT("[网段探测] 命中！%u.%u.%u.%u 有应答\r\n",
+                          (unsigned) candidates[i][0], (unsigned) candidates[i][1],
+                          (unsigned) candidates[i][2], (unsigned) gateway_hosts[g]);
+                *p_found_self    = self;
+                *p_found_gateway = gw;
+                return true;
+            }
+        }
+    }
+
+    APP_PRINT("[网段探测] 16 个候选网段都没有应答\r\n");
+    return false;
+}
 
 uint32_t mr_uptime_ms(void)
 {
@@ -118,6 +226,115 @@ UINT mr_transport_init(void)
         return status;
     }
 
+    /* 先试 DHCP，失败再退回上面那个静态地址。
+     *
+     * 为什么需要：板子现在不直连 PC 了，网线接的是一个无线转有线的转接器。
+     * 实测那东西不是透明网桥 —— 给板子配 PC 同网段的静态地址之后，PC 连 ARP
+     * 都解析不到（ping 回 "无法访问目标主机"），说明它自己做路由/NAT，
+     * 板子必须从它那里拿地址才能进它的 LAN。
+     *
+     * DHCP 拿到地址之后同时会拿到网关，NAT 后面的板子照样能主动往 PC 发包；
+     * PC 只要回到 PONG 的来源地址，NAT 的映射就把回程打通了
+     * （控制线程本来就是"收到谁的包就往谁那儿发"）。
+     *
+     * 拿不到就退回静态地址：直连 PC 那种场景下没有 DHCP 服务器，不能因此卡死。 */
+/* DHCP 开关。**默认关掉**，原因有两条：
+ *
+ * 1. 这条链路上没有 DHCP 服务器 —— 实测 DISCOVER 发了 40 秒一个应答都没有。
+ * 2. NetX Duo 自带的 DHCP 客户端在这个工程里会 HardFault：
+ *    `_nx_dhcp_send_request_internal` -> `_nx_packet_allocate` 里精确总线错误
+ *    （CFSR=0x00008200，BFAR=0x08C6E37A 是个野指针）。它没定义
+ *    NX_DHCP_CLIENT_USER_CREATE_PACKET_POOL，用的是 NX_DHCP 结构体内部那个包池，
+ *    那块东西在这里是坏的。真要用 DHCP 的话，正确做法是定义那个宏并用
+ *    nx_dhcp_packet_pool_set() 把我们自己的 g_mr_packet_pool 交给它。
+ *
+ * 现在改用下面的 mr_probe_subnets()：只用 ICMP + ARP，没有这些依赖。 */
+#ifndef MR_TRY_DHCP
+ #define MR_TRY_DHCP (0)
+#endif
+
+#if MR_TRY_DHCP
+    /* DHCP 要求起始地址是 0.0.0.0，否则客户端认为地址已经有了、不去请求。
+     * 必须在 create 之前设好。 */
+    (void) nx_ip_address_set(&g_mr_ip, IP_ADDRESS(0, 0, 0, 0), IP_ADDRESS(0, 0, 0, 0));
+
+    UINT const dhcp_create = nx_dhcp_create(&g_mr_dhcp, &g_mr_ip, (CHAR *) "ra8p1");
+    APP_PRINT("DHCP create=0x%x\r\n", dhcp_create);
+    if (NX_SUCCESS == dhcp_create)
+    {
+        UINT const dhcp_started = nx_dhcp_start(&g_mr_dhcp);
+        APP_PRINT("DHCP start=0x%x，最多等 40 秒\r\n", dhcp_started);
+        if (NX_SUCCESS == dhcp_started)
+        {
+            ULONG dhcp_status = 0U;
+            UINT wait = NX_NOT_SUCCESSFUL;
+            /* 分 8 次每次 5 秒地等，中间打点 —— 一次等 40 秒的话中途看不到进展，
+             * 而 RTT 在别的线程刷屏时会丢行，宁可多打几次。 */
+            for (uint32_t i = 0U; i < 8U; i++)
+            {
+                wait = nx_ip_status_check(&g_mr_ip, NX_IP_ADDRESS_RESOLVED,
+                                          &dhcp_status, 5U * TX_TIMER_TICKS_PER_SECOND);
+                if (NX_SUCCESS == wait)
+                {
+                    break;
+                }
+                APP_PRINT("DHCP 等待中 %us…\r\n", (unsigned) ((i + 1U) * 5U));
+            }
+            if (NX_SUCCESS == wait)
+            {
+                ULONG addr = 0U;
+                ULONG mask = 0U;
+                (void) nx_ip_address_get(&g_mr_ip, &addr, &mask);
+                g_mr_dhcp_active = true;
+                APP_PRINT("DHCP 拿到地址 %u.%u.%u.%u/%u\r\n",
+                          (unsigned) ((addr >> 24) & 0xFF), (unsigned) ((addr >> 16) & 0xFF),
+                          (unsigned) ((addr >> 8) & 0xFF), (unsigned) (addr & 0xFF),
+                          (unsigned) __builtin_popcount(mask));
+            }
+            else
+            {
+                APP_PRINT("DHCP 40 秒没拿到地址 —— 转接器没开 DHCP，改用网段探测\r\n");
+                (void) nx_dhcp_stop(&g_mr_dhcp);
+                (void) nx_dhcp_delete(&g_mr_dhcp);
+
+                ULONG probe_self = 0U;
+                ULONG probe_gw   = 0U;
+                if (mr_probe_subnets(&probe_self, &probe_gw))
+                {
+                    (void) nx_ip_address_set(&g_mr_ip, probe_self, IP_ADDRESS(255, 255, 255, 0));
+                    (void) nx_ip_gateway_address_set(&g_mr_ip, probe_gw);
+                    g_probe_gateway = probe_gw;
+                }
+                else
+                {
+                    (void) nx_ip_address_set(&g_mr_ip, RA8P1_IP_ADDRESS, RA8P1_NETMASK);
+                }
+            }
+        }
+        else
+        {
+            (void) nx_dhcp_delete(&g_mr_dhcp);
+            (void) nx_ip_address_set(&g_mr_ip, RA8P1_IP_ADDRESS, RA8P1_NETMASK);
+        }
+    }
+#else
+    /* 不用 DHCP：直接探测转接器在哪个网段。 */
+    {
+        ULONG probe_self = 0U;
+        ULONG probe_gw   = 0U;
+        if (mr_probe_subnets(&probe_self, &probe_gw))
+        {
+            (void) nx_ip_address_set(&g_mr_ip, probe_self, IP_ADDRESS(255, 255, 255, 0));
+            (void) nx_ip_gateway_address_set(&g_mr_ip, probe_gw);
+            g_probe_gateway = probe_gw;
+        }
+        else
+        {
+            (void) nx_ip_address_set(&g_mr_ip, RA8P1_IP_ADDRESS, RA8P1_NETMASK);
+        }
+    }
+#endif
+
     static CHAR * const socket_names[3] = {
         (CHAR *) "MR video", (CHAR *) "MR audio", (CHAR *) "MR ctrl"
     };
@@ -175,10 +392,15 @@ UINT mr_transport_init(void)
     /* 打印真实取值。这行以前把 "192.168.1.10/24" 写死在字符串里，而
      * RA8P1_IP_ADDRESS 早已改成 link-local 段 —— 日志和代码不符，会把人
      * 带到完全错误的方向上去查（实测就浪费了一轮排查）。 */
-    APP_PRINT("MR v1 up: %u.%u.%u.%u/%u -> PC %u.%u.%u.%u  video:%u audio:%u ctrl:%u\r\n",
-              (unsigned) ((RA8P1_IP_ADDRESS >> 24) & 0xFF), (unsigned) ((RA8P1_IP_ADDRESS >> 16) & 0xFF),
-              (unsigned) ((RA8P1_IP_ADDRESS >> 8) & 0xFF), (unsigned) (RA8P1_IP_ADDRESS & 0xFF),
-              (unsigned) __builtin_popcount(RA8P1_NETMASK),
+    /* 打印**实际生效**的地址，不是宏里那个 —— 走 DHCP 的时候两者不一样。 */
+    ULONG live_addr = 0U;
+    ULONG live_mask = 0U;
+    (void) nx_ip_address_get(&g_mr_ip, &live_addr, &live_mask);
+    APP_PRINT("MR v1 up: %u.%u.%u.%u/%u (%s) -> PC %u.%u.%u.%u  video:%u audio:%u ctrl:%u\r\n",
+              (unsigned) ((live_addr >> 24) & 0xFF), (unsigned) ((live_addr >> 16) & 0xFF),
+              (unsigned) ((live_addr >> 8) & 0xFF), (unsigned) (live_addr & 0xFF),
+              (unsigned) __builtin_popcount(live_mask),
+              g_mr_dhcp_active ? "DHCP" : "静态",
               (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 24) & 0xFF), (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 16) & 0xFF),
               (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 8) & 0xFF), (unsigned) (PC_IP_ADDRESS_DEFAULT & 0xFF),
               (unsigned) MR_PORT_VIDEO, (unsigned) MR_PORT_AUDIO, (unsigned) MR_PORT_CTRL);
