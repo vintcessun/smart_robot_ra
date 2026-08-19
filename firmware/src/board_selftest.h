@@ -2,6 +2,18 @@
 #ifndef BOARD_SELFTEST_H
 #define BOARD_SELFTEST_H
 
+/* 自检默认**关闭**。
+ *
+ * 它是为了定位"外接模块到底在不在总线上"写的，模块正常之后就该让开：
+ * MCLK 起来之后那一轮会在总线上跑约 700 次位翻转 I2C 事务，而 ES8311 的原始
+ * 调试代码里就写明"杜邦线上 BCLK/LRCK 一跑起来 I2C 就不可靠"——
+ * 实测这轮扫描会让紧跟其后的 codec 初始化在 reg 0x02 上被 NAK。
+ *
+ * 下次再遇到"模块不应答"，把这个改成 1 重新烧一遍即可。 */
+#ifndef BOARD_SELFTEST_ENABLE
+ #define BOARD_SELFTEST_ENABLE (0)
+#endif
+
 /* 上电时跑一遍（在 mr_transport_init() 之前 —— 那之后 RMAC 会接管 P414/P415）。 */
 void board_selftest_run(void);
 

@@ -87,7 +87,9 @@ void user_thread_entry(void)
 
     /* 外接模块自检要在 mr_transport_init() 之前跑：那之后 RMAC 会接管
      * P414/P415，位翻转的 MDIO 就用不了了。 */
+#if BOARD_SELFTEST_ENABLE
     board_selftest_run();
+#endif
 
     /* 网络必须最先起来：控制线程和音频线程都要往 socket 上发东西。 */
     UINT const net_status = mr_transport_init();

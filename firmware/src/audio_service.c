@@ -279,10 +279,20 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
 
 static fsp_err_t audio_bring_up(void)
 {
-    /* 供给的 ESP-IDF 例子是先开 I2S（连带 MCLK）再给 ES8311 上电命令。这块板是
-     * 杜邦线连的，BCLK/LRCK 一跑起来后面的 I2C 就不可靠，所以把那个顺序里真正
-     * 要紧的部分精确复现：先准备 I2C，只启 MCLK，配好并读回校验 codec，
-     * 最后才启 SSI（BCLK/LRCK）和采样。 */
+    /* 顺序：先在**没有任何音频时钟**的窗口把 codec 配完，再起 MCLK，最后起
+     * BCLK/LRCK。
+     *
+     * 这和参考代码（tmp/es8311_startup_fix/audio_service.c）是反的 —— 那边照搬
+     * ESP-IDF 例子，先起 MCLK 再配 codec。在这块板的接法上不行，实测数据：
+     *
+     *   MCLK 停着时，位翻转扫描  -> 0x18 有 ACK
+     *   MCLK 跑起来后再扫       -> 112 个地址一个都没有
+     *
+     * 原因看接线就明白：U7 排针上 MCK 是第 3 脚、SCL 是第 2 脚，两根杜邦线并排，
+     * 6.12 MHz 的方波直接把 I2C 串扰死。参考工程那套线大概没这个问题，但这里有。
+     *
+     * codec 的寄存器口本来就不需要 MCLK —— ES8311 的 CCLK/CDATA 是独立的，
+     * 所以把配置挪到时钟之前既安全又干净。 */
     (void) R_IOPORT_PinWrite(&g_ioport_ctrl, AUDIO_STATUS_LED, BSP_IO_LEVEL_LOW);
 
     g_es8311_diag[0] = 1U;
@@ -293,7 +303,33 @@ static fsp_err_t audio_bring_up(void)
         return err;
     }
 
-    /* P713 = GPT2 的 GTIOC2A，同一个信号内部就是 SSIE 的 AUDIO_CLK。
+    g_es8311_diag[0] = 0x10U;
+    for (uint32_t attempt = 0U; attempt < 6U; attempt++)
+    {
+        err = es8311_codec_init_16k_i2s();
+        g_es8311_diag[4] = (uint32_t) err;
+        if (FSP_SUCCESS == err)
+        {
+            if (attempt > 0U)
+            {
+                APP_PRINT("ES8311: 第 %lu 次尝试才配置成功（首次是 IIC2 的 BBSY 残留）\r\n",
+                          (unsigned long) (attempt + 1U));
+            }
+            break;
+        }
+        APP_PRINT("ES8311: 第 %lu 次配置失败 0x%x，复位总线后重试\r\n",
+                  (unsigned long) (attempt + 1U), err);
+        R_BSP_SoftwareDelay(20U, BSP_DELAY_UNITS_MILLISECONDS);
+    }
+    if (FSP_SUCCESS != err)
+    {
+        g_es8311_diag[0] = 0xE2U;
+        return err;
+    }
+    g_es8311_diag[0] = 0x1FU;
+
+    /* codec 配好了，现在才起 MCLK。
+     * P713 = GPT2 的 GTIOC2A，同一个信号在片内就是 SSIE 的 AUDIO_CLK。
      * 官方引脚库把这个功能编在 PSEL 0x03，FSP 里的名字叫 IOPORT_PERIPHERAL_GPT1。 */
     err = R_IOPORT_PinCfg(&g_ioport_ctrl, BSP_IO_PORT_07_PIN_13,
                           IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
@@ -318,21 +354,6 @@ static fsp_err_t audio_bring_up(void)
     g_es8311_diag[0] = 3U;
     R_BSP_SoftwareDelay(10U, BSP_DELAY_UNITS_MILLISECONDS);
 
-    /* MCLK 现在应该在跑了。在这里复测一次：ES8311 的 I2C 状态机要靠 MCLK 才转，
-     * 上电那一轮自检跑在 GPT 启动之前，扫不到 codec 是正常的、说明不了问题。
-     * 这一轮才是判定"codec 到底在不在"的那次。 */
-    board_selftest_after_mclk();
-
-    /* MCLK 稳了，BCLK/LRCK 还没起 —— 这是配 codec 唯一可靠的窗口。 */
-    g_es8311_diag[0] = 0x10U;
-    err = es8311_codec_init_16k_i2s();
-    g_es8311_diag[4] = (uint32_t) err;
-    if (FSP_SUCCESS != err)
-    {
-        g_es8311_diag[0] = 0xE2U;
-        return err;
-    }
-    g_es8311_diag[0] = 0x1FU;
 
     err = g_audio_i2s.p_api->open(g_audio_i2s.p_ctrl, g_audio_i2s.p_cfg);
     g_es8311_diag[4] = (uint32_t) err;

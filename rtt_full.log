@@ -1,0 +1,38 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+[VBUS] P407 high; USBHS camera power enabled
+
+===== 外接模块自检（上电，MCLK 尚未启动）=====
+[自检] 驱动-回读（开漏拉低 -> 读自己；释放为无上拉输入 -> 再读）
+[自检]   P708 SDA 拉低读=0 释放读=1   线通，外部上拉是活的（模块那侧有电）
+[自检]   P709 SCL 拉低读=0 释放读=1   线通，外部上拉是活的（模块那侧有电）
+[自检]   P414 MDIO 拉低读=0 释放读=0   线通，但释放后仍是低 -- 没上拉，或上拉挂的电源轨是死的
+[自检]   P415 MDC 拉低读=0 释放读=0   线通，但释放后仍是低 -- 没上拉，或上拉挂的电源轨是死的
+[自检]   参考：ES8311 模块的 SDA/SCL 上拉是 2k 接 VDD33，VDD33 由模块上 LDO 从 VCC 降压得到 -- 释放读 0 即指向 VCC 那一路没电
+[自检] 位翻转 I2C 扫描（绕开 IIC2 外设），正接 + SDA/SCL 对调
+
+ RA USBX Host UVC Initialization Completed 
+
+ CPKHMI-RA8P1 USBX Host UVC: USB 2.0 HIGH-SPEED controller selected
+[自检]   两个方向都没有 ACK -- 排除了 SDA/SCL 插反，也排除了 IIC2 外设配置（位翻转没用到外设）
+[自检] 位翻转 MDIO 扫描，正接 + MDIO/MDC 对调
+[自检]   两个方向、全部 32 个地址都没有 PHY 应答
+[自检] 时钟脚采样
+[自检]   P905 REF50CK 64 次采样里 64 次高 -- 恒定不变（这一路时钟没起来）
+[自检]   P713 MCLK 64 次采样里 64 次高 -- 恒定不变（这一路时钟没起来）
+[自检] 注意：这一轮 P713 MCLK 必然是静止的（GPT2 还没起），ES8311 扫不到也说明不了问题 —— 见 MCLK 起来后的那一轮
+===== 自检结束 =====
+
+DP83848 early GPIO-MDIO restart=0 ID=FFFF:FFFF BMSR=0000 RBR=0000
+NetX Ethernet command=19 status=0x0
+NetX Ethernet command=1 status=0x0
+NetX Ethernet command=2 status=0x0
+DP83848 active config: index=1 address=3
+DP83848 MDIO probe failed: select=0 err=5000 ID=FFFF:FFFF BMSR=0000 RBR=0000
+MR v1 up: 192.168.1.10/24 -> video:8005 audio:8016 ctrl:2233
+MR ctrl: rx=0 dropped=0 unknown=0
+TOUCH: GT911 没有应答 0x14（屏幕没接？）
+UI: 触摸屏第 4 次启动失败 0x14，10 秒后重试（屏幕没接的话这行会一直出现，不影响音视频）
+TOUCH: GT911 没有应答 0x14（屏幕没接？）
+UI: 触摸屏第 5 次启动失败 0x14，10 秒后重试（屏幕没接的话这行会一直出现，不影响音视频）

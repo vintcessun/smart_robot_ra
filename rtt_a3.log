@@ -1,0 +1,63 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+[VBUS] P407 high; USBHS camera power enabled
+DP83848 early GPIO-MDIO restart=1 ID=2000:5C90 BMSR=784D RBR=0021
+NetX Ethernet command=19 status=0x0
+NetX Ethernet command=1 status=0x0
+NetX Ethernet command=2 status=0x0
+
+ RA USBX Host UVC Initialization Completed 
+
+ CPKHMI-RA8P1 USBX Host UVC: USB 2.0 HIGH-SPEED controller selected
+DP83848 active config: index=1 address=3
+DP83848 MDIO probe failed: select=0 err=5000 ID=2000:5C90 BMSR=784D RBR=0021
+MR v1 up: 192.168.1.10/24 -> video:8005 audio:8016 ctrl:2233
+MR ctrl: 监听 udp/2233，每 5 秒发一次 PONG
+ES8311 ready: 16k/16bit/mono, 20ms blocks -> udp/8016
+
+ USB Camera Device is Connect 
+
+ra_usbx_host_uvc_camera_entry 212
+
+ Get usb camera configurations and Send to Video App 
+UVC descriptors: formats=2
+ fmt1 st=0 subtype=6 frames=7
+  frame1 st=0 1920x1080 def=333333 type=1 first=333333
+  frame2 st=0 1280x720 def=166666 type=1 first=166666
+  frame3 st=0 1280x1024 def=333333 type=1 first=333333
+  frame4 st=0 640x480 def=83263 type=1 first=83263
+  frame5 st=0 800x600 def=166666 type=1 first=166666
+  frame6 st=0 1024x768 def=333333 type=1 first=333333
+  frame7 st=0 320x240 def=82987 type=1 first=82987
+ fmt2 st=0 subtype=4 frames=7
+
+ video parameters:
+ Desired_format = 6.
+ Resolution X = 320.
+ Resolution Y = 240. 
+ Frame interval = 82987. 
+
+ Max Pay load Get: 3072
+Video Streaming Started, negotiated payload=1024...
+ 
+ra_usbx_host_uvc_camera_entry 218
+
+ra_usbx_host_uvc_camera_entry 224
+MR video sent=1 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+TOUCH: GT911 没有应答 0x14（屏幕没接？）
+UI: 触摸屏第 1 次启动失败 0x14，10 秒后重试（屏幕没接的话这行会一直出现，不影响音视频）
+MR video sent=95 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR video sent=190 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR audio sent=251 failed=0 peak=32767 ovf=0 under=251 drop=0 rx=251
+MR video sent=287 failed=0 skipped=0 oversize=0 bridge_drop=0 div=1
+MR audio sent=1001 failed=0 peak=1 ovf=0 under=1001 drop=0 rx=1001
+TOUCH: GT911 没有应答 0x14（屏幕没接？）
+UI: 触摸屏第 3 次启动失败 0x14，10 秒后重试（屏幕没接的话这行会一直出现，不影响音视频）
+MR audio sent=1251 failed=0 peak=1 ovf=0 under=1251 drop=0 rx=1251
+MR ctrl: rx=0 dropped=0 unknown=0
+MR audio sent=1501 failed=0 peak=1 ovf=0 under=1501 drop=0 rx=1501
+TOUCH: GT911 没有应答 0x14（屏幕没接？）
+UI: 触摸屏第 4 次启动失败 0x14，10 秒后重试（屏幕没接的话这行会一直出现，不影响音视频）
+MR audio sent=1751 failed=0 peak=1 ovf=0 under=1751 drop=0 rx=1751
+MR audio sent=2001 failed=0 peak=1 ovf=0 under=2001 drop=0 rx=2001
