@@ -179,3 +179,71 @@ fsp_err_t lcd_draw_pixel(int x, int y, uint16_t color)
                      FSP_ERR_ABORTED);
     return write_data(pixel, sizeof(pixel));
 }
+
+/* 把 1bpp 位图放大 scale 倍画到 (x0,y0)。
+ *
+ * 位图格式：行优先，MSB = 最左像素，置位 = 前景色（墨）。每个存储像素铺成
+ * scale x scale 的实心方块 —— 表情素材本来就是 4 倍最近邻放大的，存 120x80
+ * 再铺回 480x320，字节完全一致但少占 94% 的 flash。
+ *
+ * 一次 set_window 罩住整块区域，之后只灌像素：ST7796 的写指针会自己跨行前进，
+ * 每行都重发 CASET/PASET/RAMWR 只是白加命令开销（lcd_fill_color 也是这么做的）。
+ * s_line_buffer 是 LCD_H_RES*2 字节，下面的边界检查保证了放大后的宽度不会超。
+ */
+fsp_err_t lcd_draw_bitmap_1bpp(int x0,
+                               int y0,
+                               uint8_t const * p_bits,
+                               uint16_t width,
+                               uint16_t height,
+                               uint16_t stride,
+                               uint16_t scale,
+                               uint16_t fg,
+                               uint16_t bg)
+{
+    if ((NULL == p_bits) || (0U == width) || (0U == height) || (0U == scale) ||
+        (stride < (uint16_t) ((width + 7U) / 8U)))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    uint32_t const out_w = (uint32_t) width * (uint32_t) scale;
+    uint32_t const out_h = (uint32_t) height * (uint32_t) scale;
+    if ((x0 < 0) || (y0 < 0) ||
+        (((uint32_t) x0 + out_w) > (uint32_t) LCD_H_RES) ||
+        (((uint32_t) y0 + out_h) > (uint32_t) LCD_V_RES))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    FSP_ERROR_RETURN(FSP_SUCCESS == set_window((uint16_t) x0,
+                                                (uint16_t) y0,
+                                                (uint16_t) ((uint32_t) x0 + out_w - 1U),
+                                                (uint16_t) ((uint32_t) y0 + out_h - 1U)),
+                     FSP_ERR_ABORTED);
+
+    for (uint32_t src_y = 0U; src_y < height; src_y++)
+    {
+        uint8_t const * const p_row = &p_bits[src_y * stride];
+        uint32_t written = 0U;
+        for (uint32_t src_x = 0U; src_x < width; src_x++)
+        {
+            bool const ink = (0U != ((p_row[src_x >> 3] >> (7U - (src_x & 7U))) & 1U));
+            uint16_t const color = ink ? fg : bg;
+            uint8_t const hi = (uint8_t) (color >> 8);
+            uint8_t const lo = (uint8_t) color;
+            for (uint32_t k = 0U; k < scale; k++)
+            {
+                s_line_buffer[written++] = hi;
+                s_line_buffer[written++] = lo;
+            }
+        }
+
+        /* 同一行数据发 scale 次 = 纵向也放大 scale 倍。 */
+        for (uint32_t k = 0U; k < scale; k++)
+        {
+            FSP_ERROR_RETURN(FSP_SUCCESS == write_data(s_line_buffer, written), FSP_ERR_ABORTED);
+        }
+    }
+
+    return FSP_SUCCESS;
+}

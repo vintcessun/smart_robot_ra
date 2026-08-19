@@ -7,7 +7,7 @@
  * 探测不到就每 10 秒重试一次（插上去就自己起来），重试期间线程一直在睡。
  */
 #include "ui_thread_entry.h"
-#include "app_touch_paint.h"
+#include "app_face_ui.h"
 #include "common_utils.h"
 #include "tx_api.h"
 
@@ -29,15 +29,17 @@ static void ui_thread_entry(ULONG input)
 {
     FSP_PARAMETER_NOT_USED(input);
 
-    /* 让网络和音频先起来 —— 它们才是主线，屏幕晚几秒无所谓。 */
-    tx_thread_sleep(2U * TX_TIMER_TICKS_PER_SECOND);
+    /* 让 USBX 那边的枚举先过去一点，避免开机瞬间几条总线一起挤。
+     * 不再等网络 —— 屏幕和网络无关，user_thread 里已经把 UI 挪到
+     * mr_transport_init() 之前启动了。 */
+    tx_thread_sleep(300U);
 
     uint32_t attempt = 0U;
     for (;;)
     {
         attempt++;
-        /* app_touch_paint_run() 成功的话内部是死循环，不会返回。 */
-        fsp_err_t const err = app_touch_paint_run();
+        /* app_face_ui_run() 成功的话内部是死循环，不会返回。 */
+        fsp_err_t const err = app_face_ui_run();
 
         APP_PRINT("UI: 触摸屏第 %lu 次启动失败 0x%x，%u 秒后重试"
                   "（屏幕没接的话这行会一直出现，不影响音视频）\r\n",

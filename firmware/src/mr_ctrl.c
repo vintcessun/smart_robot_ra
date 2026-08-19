@@ -3,6 +3,7 @@
 #include "mr_transport.h"
 #include "mr_video.h"
 #include "audio_service.h"
+#include "app_face_ui.h"
 #include "common_utils.h"
 #include "tx_api.h"
 #include "nx_api.h"
@@ -93,10 +94,18 @@ static void dispatch(uint8_t const * p_payload, uint32_t len)
             audio_set_speaking((arg_len >= 1U) && (0U != args[0]));
             break;
 
-        /* 下面这些属于屏幕和舵机，本版硬件/范围里没有：收下、打一行日志、不执行。
-         * 不回错误是故意的 —— 上位机的下行是单向的，回错误它也不看。 */
+        /* 表情：只登记下标，绘制在 UI 线程里做（LCD 只能有一个使用者，
+         * 见 app_face_ui.h）。下标越界就当没收到，不回错误 —— 上位机的下行
+         * 是单向的，回错误它也不看。 */
         case MR_CMD_FACE:
-            APP_PRINT("MR ctrl: FACE %u (本版不渲染)\r\n", (unsigned) ((arg_len >= 1U) ? args[0] : 0U));
+            if (arg_len >= 1U)
+            {
+                if (!ui_face_set(args[0]))
+                {
+                    APP_PRINT("MR ctrl: FACE %u 越界（一共 %u 个）\r\n",
+                              (unsigned) args[0], (unsigned) FACE_COUNT);
+                }
+            }
             break;
 
         case MR_CMD_GAME:

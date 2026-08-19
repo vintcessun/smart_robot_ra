@@ -109,6 +109,22 @@ void user_thread_entry(void)
     board_selftest_run();
 #endif
 
+    /* 触摸屏先起来 —— 它和网络没有任何关系，不该跟着网络一起等。
+     *
+     * mr_transport_init() 里 DHCP 最长要等 40 秒，拿不到还要接着扫网段；
+     * UI 排在它后面的时候，实测板子跑了一分多钟屏幕上一个像素都没画
+     * （J-Link 读 s_ui_events_ready 一直是 0）。UI 线程优先级 12 比这个
+     * 线程(18)高，启动后会立刻抢过去，但它 95% 时间在等 SPI 信号量，
+     * 不会影响后面网络的初始化。
+     *
+     * 屏幕可能压根没接，所以它自己会重试、失败也不影响别人。 */
+    fsp_err_t err = ui_thread_start();
+    if (FSP_SUCCESS != err)
+    {
+        APP_PRINT("UI thread start failed: 0x%x\r\n", err);
+    }
+
+
     /* 网络必须最先起来：控制线程和音频线程都要往 socket 上发东西。 */
     UINT const net_status = mr_transport_init();
     if (NX_SUCCESS != net_status)
@@ -122,7 +138,7 @@ void user_thread_entry(void)
 
     /* 控制口先起来 —— 上位机靠这条线上的 PONG 才认得出这块板，
      * 认不出来就什么下行命令都不会发过来。 */
-    fsp_err_t err = mr_ctrl_start();
+    err = mr_ctrl_start();
     if (FSP_SUCCESS != err)
     {
         APP_PRINT("MR control thread start failed: 0x%x\r\n", err);
@@ -143,14 +159,6 @@ void user_thread_entry(void)
 #else
     APP_PRINT("[配置] 音频已禁用（AUDIO_SERVICE_ENABLE=0）\r\n");
 #endif
-
-    /* 触摸屏：屏幕可能压根没接，所以它自己会重试、失败也不影响别人。
-     * 放在最后启动，让网络和音频先占住 CPU。 */
-    err = ui_thread_start();
-    if (FSP_SUCCESS != err)
-    {
-        APP_PRINT("UI thread start failed: 0x%x\r\n", err);
-    }
 
     /* 这个线程本身变成视频发送主循环。NetX 自己有更高优先级的 IP 线程，
      * UVC 采集也独立跑着，互不影响。 */

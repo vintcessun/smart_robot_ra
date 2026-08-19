@@ -37,6 +37,19 @@ if (-not (Test-Path (Join-Path $gccBin "arm-none-eabi-gcc.exe"))) {
 }
 $env:PATH = "$gccBin;$env:PATH"
 
+# make 必须显式定位，不能靠 PATH。
+#
+# 本机 PATH 里排在前面的 "make" 是 D:\Software\MASM\make.bat（MASM 6.11 那个），
+# 调下去只会打印 "Microsoft (R) Macro Assembler" 然后什么都不做；再往后是
+# GnuWin32 的 GNU Make 3.81，而 e2 studio 生成的 makefile 用了 $(file > ...)，
+# 那是 GNU Make 4.0 才有的函数，3.81 直接报语法错。
+# e2 studio 自带的这份是 4.3.1，才是对的那个。
+$make = @(
+    (Get-ChildItem "D:\Software\e2_studio\eclipse\plugins" -Filter "make.exe" -Recurse -EA SilentlyContinue |
+        Where-Object { $_.FullName -match 'gnumake' } | Select-Object -First 1 -ExpandProperty FullName)
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $make) { throw "找不到 GNU Make 4.x（e2 studio 的 gnumake 插件里那份）" }
+
 if ($Regenerate -or -not (Test-Path (Join-Path $debugDir "makefile"))) {
     Write-Host "== 用 e2 studio 重新生成 Debug/ 的 makefile ==" -ForegroundColor Cyan
     $ws = Join-Path $repo ".e2ws"
@@ -52,10 +65,10 @@ Push-Location $debugDir
 try {
     if ($Clean) {
         Write-Host "== make clean ==" -ForegroundColor Cyan
-        & make clean 2>&1 | Select-Object -Last 3
+        & $make clean 2>&1 | Select-Object -Last 3
     }
     Write-Host "== make -j8 ==" -ForegroundColor Cyan
-    $out = & make -j8 all 2>&1
+    $out = & $make -j8 all 2>&1
     $errors = $out | Where-Object { $_ -match ': error:|\*\*\*' }
     if ($errors) {
         $errors | Select-Object -First 20 | ForEach-Object { Write-Host $_ -ForegroundColor Red }

@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""从电脑给板子发 MR v1 的 CMD_FACE，切换屏幕上的表情。
+
+    python tools/set_face.py --list                 # 看有哪些表情
+    python tools/set_face.py 17                     # 按下标
+    python tools/set_face.py question               # 按名字
+    python tools/set_face.py --cycle 2              # 每 2 秒换一个，走一圈
+
+下标就是 resources/faces.json 的顺序，和固件 firmware/src/faces_gen.c 的
+g_face_names[] 同源（都由 tools/gen_faces_c.py 生成）。
+
+只发不收，用的是临时端口：板子只从控制包里学**源 IP**，端口是写死的 2233，
+所以这个脚本和 view_camera.py 可以同时跑，不会抢 2233。
+
+一条命令默认发两遍（--repeat）。UDP 会丢包，而"切到第 N 个表情"是幂等的
+——板子发现请求的下标和正在显示的一样就什么都不做，重发不会闪屏。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import socket
+import struct
+import sys
+import time
+from pathlib import Path
+
+# 与 server/robot_server/transports/mr_protocol.py 和 firmware/src/mr_protocol.h 一致。
+HEADER = struct.Struct("<2sBBHBBI")
+MAGIC = b"MR"
+VERSION = 1
+KIND_CONTROL = 3
+PORT_CTRL = 2233
+
+CMD_FACE = 0x08
+CMD_PING = 0x04
+
+ROOT = Path(__file__).resolve().parents[1]
+FACES_JSON = ROOT / "resources" / "faces.json"
+
+
+def face_names() -> list[str]:
+    if not FACES_JSON.is_file():
+        return []
+    raw = json.loads(FACES_JSON.read_text(encoding="utf-8"))
+    out = []
+    for item in raw:
+        name = item.get("name", "")
+        out.append(name[:-4] if name.lower().endswith(".png") else name)
+    return out
+
+
+def control(cmd: int, payload: bytes = b"", seq: int = 0) -> bytes:
+    return HEADER.pack(MAGIC, VERSION, KIND_CONTROL, seq & 0xFFFF, 0, 1, 0) + bytes([cmd]) + payload
+
+
+def resolve(token: str, names: list[str]) -> int:
+    if token.isdigit():
+        index = int(token)
+    else:
+        if token not in names:
+            raise SystemExit(f"没有叫 {token!r} 的表情；--list 看全部")
+        index = names.index(token)
+    if not names:
+        # faces.json 不在也别拦着，固件那边自己会做范围检查。
+        return index
+    if not (0 <= index < len(names)):
+        raise SystemExit(f"下标 {index} 越界，一共 {len(names)} 个（0..{len(names) - 1}）")
+    return index
+
+
+def send(sock: socket.socket, dest: tuple[str, int], index: int,
+         names: list[str], repeat: int, seq: int) -> None:
+    label = names[index] if index < len(names) else "?"
+    for i in range(max(1, repeat)):
+        sock.sendto(control(CMD_FACE, bytes([index]), seq + i), dest)
+        if i + 1 < repeat:
+            time.sleep(0.03)
+    print(f"-> FACE {index} ({label})", flush=True)
+
+
+def main() -> int:
+    names = face_names()
+    ap = argparse.ArgumentParser(description="给板子发 CMD_FACE 切表情")
+    ap.add_argument("face", nargs="?", help="表情下标或名字")
+    ap.add_argument("--board", default="10.142.195.54", help="板子 IP")
+    ap.add_argument("--list", action="store_true", help="列出所有表情")
+    ap.add_argument("--cycle", type=float, metavar="SECONDS",
+                    help="每隔这么多秒换一个，把 %d 个表情走一圈" % len(names))
+    ap.add_argument("--loop", action="store_true", help="--cycle 走完不停，一直转")
+    ap.add_argument("--repeat", type=int, default=2, help="每条命令发几遍（默认 2）")
+    ap.add_argument("--ping", action="store_true", help="先发一条 PING")
+    args = ap.parse_args()
+
+    if args.list:
+        if not names:
+            print(f"找不到 {FACES_JSON}")
+            return 1
+        for i, n in enumerate(names):
+            print(f"{i:3d}  {n}")
+        return 0
+
+    if (args.face is None) and (args.cycle is None):
+        ap.error("给一个表情下标/名字，或者用 --cycle")
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    dest = (args.board, PORT_CTRL)
+    seq = 0
+
+    if args.ping:
+        sock.sendto(control(CMD_PING, seq=seq), dest)
+        seq += 1
+        print(f"-> PING {args.board}:{PORT_CTRL}")
+
+    try:
+        if args.cycle is not None:
+            if not names:
+                raise SystemExit("--cycle 需要 resources/faces.json")
+            start = resolve(args.face, names) if args.face else 0
+            while True:
+                for k in range(len(names)):
+                    index = (start + k) % len(names)
+                    send(sock, dest, index, names, args.repeat, seq)
+                    seq += args.repeat
+                    time.sleep(args.cycle)
+                if not args.loop:
+                    break
+        else:
+            send(sock, dest, resolve(args.face, names), names, args.repeat, seq)
+    except KeyboardInterrupt:
+        print("\n停止")
+    finally:
+        sock.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

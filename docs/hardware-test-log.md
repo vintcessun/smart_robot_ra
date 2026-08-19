@@ -690,3 +690,80 @@ R00/R01/R02/R09/R0E/R12 和写进去的完全一致 —— **codec 的配置确�
 按 `WeAct_ES8311_schematic.pdf`，它有 10 kΩ 下拉，而到 VDD33 的上拉 R2 标着
 **NC（不贴）**。板子 U7 上**没有对应的脚**，所以这根很可能是悬空的。
 今天听到过沙沙声，说明功放当时是通的，所以**先不动它**，等换线的结果。
+
+---
+
+## 第八轮：屏幕接上了 —— 全白不是接线问题，是固件被烧录工具截断了
+
+日期：2026-08-20。这一轮把 `D:\RAProject\others\CPKHMI_RA8P1_TOUCH` 的屏幕
+驱动真正跑在了整合固件上，并且把上位机的 `CMD_FACE` 接到了屏幕上。
+
+### 现象
+
+先按用户要求烧原厂例程验接线，屏幕**全白、触摸无反应**。
+
+全白有两种完全不同的解释，一开始分不清：
+
+* 例程画完彩条最后就是清成白底 —— 那是**正常终态**；
+* 背光直接接 3.3 V 常亮，SPI 又是只写不读，**屏幕一个字节都没收到时也是白的**。
+
+### 怎么分开的
+
+J-Link 停下来读 PC/LR：CPU 停在 `app_touch_paint_run` 的触摸轮询循环
+（`app_touch_paint.c:154`，靠 LR=0x0200040E 定位）。能走到那里就说明
+`gt911_init()` 返回了 FSP_SUCCESS —— GT911 应答了 I2C 且 product id 是 '9'，
+`lcd_st7796_init()` 也过了。**接线本来就是好的。**
+
+### 真正的根因：J-Link 只能写 MRAM 的前 160 KB
+
+新固件加了 27.6 KB 的表情位图，镜像从 ~150 KB 涨到 174 KB。烧录输出里藏着：
+
+```
+J-Link: Flash download: Bank 0 @ 0x02000000: 1 range affected (16384 bytes)
+Verification failed @ address 0x02028000
+****** Error: Timeout while calculating CRC, RAMCode did not respond in time!
+```
+
+只写进去 16 KB，**退出码却是 0**，脚本报"完成"。板子一上电就在
+`SystemRuntimeInit`（startup 的 .data 拷贝表）里读 0x0202B61C —— 那段根本没
+烧上 —— 精确总线错误 HardFault，CFSR=0x8200、IPSR=3，RTT 一行都没有。
+
+单独验证过：往 0x02030000 写 256 字节同样 `Verification failed`，读回
+`Could not read memory`。而 0x02027FF0 读写都正常。**边界就是 0x02028000。**
+
+芯片本身是 1 MB（`ra_cfg.txt: rom_size_bytes = 1048576`），所以这是**工具的
+限制**：本机用的是 Keil 自带的 SEGGER J-Link，Commander V7.92m / DLL V7.96h
+（2024-05），比 RA8P1 上市还早。**解法是装新版 SEGGER J-Link 软件**，在那之前
+镜像必须待在 160 KB 以内。
+
+### 做了什么
+
+* 表情位图改成**位级行程编码**：27600 -> 4796 字节（+48 字节偏移表），镜像
+  回到 155 KB，离上限还有 8 KB。生成器 `tools/gen_faces_c.py` 每次都会
+  encode/decode 自校验一遍，并且能导出 PNG 预览逐张肉眼比对。
+  位图字节和 ESP32 那版固件完全相同（`resources/faces_gen.bin`）。
+* `tools/flash.ps1` 加两道闸：烧之前算镜像顶到哪、超 0x02028000 直接拒绝；
+  烧之后扫 J-Link 输出里的 `Verification failed` / `Could not read memory` /
+  `RAMCode did not respond`，命中就以退出码 3 报错。**退出码 0 不代表写成功**，
+  这一条是这一轮最贵的教训。
+* `tools/build.ps1` 显式定位 e2 studio 自带的 GNU Make 4.3.1：PATH 里排在前面
+  的是 MASM 的 `make.bat`，再往后是 GnuWin32 的 Make 3.81，而生成的 makefile
+  用了 4.0 才有的 `$(file > ...)`。
+* **UI 线程挪到 `mr_transport_init()` 之前启动**。之前排在网络后面，DHCP 一超时
+  （40 秒）再加网段探测，屏幕代码一分多钟一行都没执行（J-Link 读
+  `s_ui_events_ready` 一直是 0）。屏幕和网络没有任何关系，不该跟着一起等。
+* 新的 `app_face_ui.c` 取代 `app_touch_paint.c`（后者留成 `.bak`）：开机
+  三色块 -> startup 图 -> 默认表情 19(smile)；`CMD_FACE` 切表情；点屏幕切下一个。
+  **所有 LCD/触摸访问都在 UI 线程**，控制线程只登记下标 + 置事件标志。
+* `tools/set_face.py`：上位机发 `CMD_FACE`，支持按名字/下标/轮播。
+
+### 结果
+
+用户确认：三色块、TATA、笑脸都正常，**方向也对**（字不是镜像的）。
+日志里没有 GT911 无应答那行，摄像头同时保持 33 fps。
+
+### 顺带记一条待办
+
+这一轮网络是断的：早期 GPIO-MDIO 探针读到 `ID=FFFF:FFFF`（正常应该是
+`2000:5C90`），DHCP 40 秒超时，17 个候选网段探测也全无应答 —— 三个独立的
+否定结果指向**以太网物理链路断了**，多半是接屏幕时碰到了 DP83848 的杜邦线。
