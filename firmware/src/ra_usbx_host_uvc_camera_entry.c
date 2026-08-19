@@ -60,6 +60,15 @@ volatile uint32_t g_uvc_diag_last_add_status;
 volatile uint32_t g_uvc_diag_last_length;
 volatile uint32_t g_uvc_diag_recovery_count;
 volatile uint32_t g_uvc_diag_soft_recovery_count;
+/* 成功挂上去的缓冲总数。用来把"环形队列失步"从推断变成测量：
+ * 稳态下应当恒有 add_count == callback_count + MAX_NUM_BUFFERS
+ * （启动挂满 MAX_NUM_BUFFERS 个，之后每完成一个补一个）。
+ * 差值就是漂移量，差多少格 end_index 就领先多少格。 */
+volatile uint32_t g_uvc_diag_add_count;
+/* 完成回调里按指针认不出缓冲的次数（原来的写法遇到这种情况会静默丢掉一个缓冲）。 */
+volatile uint32_t g_uvc_diag_index_miss_count;
+/* 完成顺序的轮转下标，认不出指针时用它兜底。 */
+static volatile uint8_t g_uvc_next_complete;
 volatile uint32_t g_uvc_diag_ring_start;
 volatile uint32_t g_uvc_diag_ring_end;
 
@@ -286,6 +295,7 @@ void ra_usbx_host_uvc_camera_entry(void)
                         gp_ra_ux_video_host_class, buffer_ptr[0]);
                     if (UX_SUCCESS == status)
                     {
+                        g_uvc_diag_add_count++;
                         g_uvc_diag_soft_recovery_count++;
                         continue;
                     }
@@ -308,6 +318,10 @@ void ra_usbx_host_uvc_camera_entry(void)
                             {
                                 g_uvc_diag_requeue_fail_count++;
                                 g_uvc_diag_last_add_status = status;
+                            }
+                            else
+                            {
+                                g_uvc_diag_add_count++;
                             }
                         }
                     }
@@ -458,6 +472,10 @@ requeue_transfer:
                         }
                         tx_thread_sleep(1U);
                     }
+                    else
+                    {
+                        g_uvc_diag_add_count++;
+                    }
                 } while ((status != UX_SUCCESS) && (NULL != gp_ra_ux_video_host_class));
 
                 ms_cur = (uint32_t) ((tx_time_get() * 1000UL) / TX_TIMER_TICKS_PER_SECOND);
@@ -541,20 +559,37 @@ VOID ra_ux_host_uvc_transfer_completion_callback(UX_TRANSFER *transfer_request)
         }
     }
 
-    if (buffer_index_found < MAX_NUM_BUFFERS)
+    /* 认不出这个缓冲时**不能直接返回**。
+     *
+     * 原来的写法是：指针匹配不上就什么都不做。但 USBX 在调用我们之前**已经把
+     * end_index 推进了**，而我们不入环、不发信号量，取流线程也就永远不会把这块
+     * 缓冲重新挂回去 —— 每发生一次，在飞的缓冲就永久少一个。实测
+     * add_count 比 (processed_count + MAX_NUM_BUFFERS) 少 17，在飞缓冲从 24 掉到
+     * 4，管道越来越细：先是等时负载中途丢失（画面条块），掉到 0 就彻底冻死。
+     *
+     * 指针为什么会对不上：USBX 对等时传输会在传输过程中推进
+     * ux_transfer_request_data_pointer，回来时它不再等于我们登记的缓冲首地址。
+     *
+     * 改法：USBX 是按提交顺序完成的，我们也按同样顺序重新挂回去，所以完成顺序
+     * 就是缓冲的轮转顺序。匹配不上时退回用这个轮转下标，账就不会错。 */
+    if (buffer_index_found >= MAX_NUM_BUFFERS)
     {
-        uint8_t const next = (uint8_t) ((g_uvc_completed_write + 1U) % UVC_COMPLETION_QUEUE_LENGTH);
-        if (next != g_uvc_completed_read)
-        {
-            g_uvc_completed[g_uvc_completed_write].index  = buffer_index_found;
-            g_uvc_completed[g_uvc_completed_write].length = transfer_request->ux_transfer_request_actual_length;
-            g_uvc_completed_write = next;
-            tx_semaphore_put(&g_uvc_transfer_complete);
-        }
-        else
-        {
-            g_uvc_diag_queue_overflow_count++;
-        }
+        g_uvc_diag_index_miss_count++;
+        buffer_index_found = g_uvc_next_complete;
+    }
+    g_uvc_next_complete = (uint8_t) ((buffer_index_found + 1U) % MAX_NUM_BUFFERS);
+
+    uint8_t const next = (uint8_t) ((g_uvc_completed_write + 1U) % UVC_COMPLETION_QUEUE_LENGTH);
+    if (next != g_uvc_completed_read)
+    {
+        g_uvc_completed[g_uvc_completed_write].index  = buffer_index_found;
+        g_uvc_completed[g_uvc_completed_write].length = transfer_request->ux_transfer_request_actual_length;
+        g_uvc_completed_write = next;
+        tx_semaphore_put(&g_uvc_transfer_complete);
+    }
+    else
+    {
+        g_uvc_diag_queue_overflow_count++;
     }
 }
 
@@ -782,6 +817,10 @@ static void set_video_parameters_start_video(void)
         if (status != UX_SUCCESS)
         {
             APP_PRINT ("failed to add buffer using ux_host_class_video_transfer_buffer_add API:\n");
+        }
+        else
+        {
+            g_uvc_diag_add_count++;
         }
     }
 
