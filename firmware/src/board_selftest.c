@@ -34,6 +34,25 @@
 #define ES8311_ADDR_LOW  (0x18U)
 #define ES8311_ADDR_HIGH (0x19U)
 
+/* 自检结果也存一份到内存里，用 J-Link 直接读。
+ *
+ * 为什么不能只靠 RTT：视频线程每秒刷一行、UI 线程每 10 秒刷两行，MCLK 复测那
+ * 一轮的输出实测被挤掉过两次 —— 而那一轮恰恰是判定 codec 在不在的关键。
+ *
+ *  [0] 魔数 0x5E1F7E57，确认这块内存被写过
+ *  [1] MCLK 起来后：位翻转 I2C 正接扫到几个
+ *  [2] MCLK 起来后：位翻转 I2C 对调扫到几个
+ *  [3] MCLK 起来后：扫到的第一个地址（没有则 0xFF）
+ *  [4] MCLK 起来后：P713 在 64 次采样里有几次是高
+ *  [5] MCLK 起来后：P905 在 64 次采样里有几次是高
+ *  [6] 上电那轮：MDIO 正接扫到几个
+ *  [7] 上电那轮：MDIO 对调扫到几个
+ */
+volatile uint32_t g_selftest_result[8];
+
+/* i2c_scan_with 扫到的第一个地址，没有则 0xFF。 */
+static uint8_t s_first_addr = 0xFFU;
+
 #define PIN_SDA   BSP_IO_PORT_07_PIN_08
 #define PIN_SCL   BSP_IO_PORT_07_PIN_09
 #define PIN_MCK   BSP_IO_PORT_07_PIN_13
@@ -159,6 +178,27 @@ static bool i2c_write_byte(uint8_t value)
     return ack;
 }
 
+/* 一个地址探三次，三次都 ACK 才算数。
+ *
+ * 为什么要三次：位翻转的边沿是软件延时凑出来的，偶发的一次误读会冒出几个
+ * 根本不存在的地址（实测就见过 0x12/0x23/0x32 这种一看就不像器件的组合）。
+ * 真器件不会时有时无。 */
+static bool i2c_address_acks(uint8_t addr)
+{
+    for (uint32_t attempt = 0U; attempt < 3U; attempt++)
+    {
+        i2c_start();
+        bool const ack = i2c_write_byte((uint8_t) (addr << 1U));   /* 写方向 */
+        i2c_stop();
+        if (!ack)
+        {
+            return false;
+        }
+        R_BSP_SoftwareDelay(50U, BSP_DELAY_UNITS_MICROSECONDS);
+    }
+    return true;
+}
+
 static uint32_t i2c_scan_with(bsp_io_port_pin_t sda, bsp_io_port_pin_t scl,
                               char const * label)
 {
@@ -177,12 +217,13 @@ static uint32_t i2c_scan_with(bsp_io_port_pin_t sda, bsp_io_port_pin_t scl,
     uint32_t found = 0U;
     for (uint8_t addr = 0x08U; addr <= 0x77U; addr++)
     {
-        i2c_start();
-        bool const ack = i2c_write_byte((uint8_t) (addr << 1U));   /* 写方向 */
-        i2c_stop();
-        if (ack)
+        if (i2c_address_acks(addr))
         {
             found++;
+            if (0xFFU == s_first_addr)
+            {
+                s_first_addr = addr;
+            }
             char const * who = "";
             if (ES8311_ADDR_LOW == addr)
             {
@@ -319,6 +360,8 @@ void board_selftest_mdio(void)
     APP_PRINT("[自检] 位翻转 MDIO 扫描，正接 + MDIO/MDC 对调\r\n");
     uint32_t const normal  = mdio_scan_with(PIN_MDIO, PIN_MDC, "正接");
     uint32_t const swapped = mdio_scan_with(PIN_MDC, PIN_MDIO, "对调");
+    g_selftest_result[6] = normal;
+    g_selftest_result[7] = swapped;
 
     if ((0U == normal) && (0U == swapped))
     {
@@ -340,7 +383,7 @@ void board_selftest_mdio(void)
 
 /* ------------------------------------------------------------- 4. 时钟采样 */
 
-static void clock_sample(bsp_io_port_pin_t pin, char const * name)
+static uint32_t clock_sample(bsp_io_port_pin_t pin, char const * name)
 {
     uint32_t ones = 0U;
     for (uint32_t i = 0U; i < 64U; i++)
@@ -357,23 +400,64 @@ static void clock_sample(bsp_io_port_pin_t pin, char const * name)
               name, (unsigned long) ones,
               ((ones > 4U) && (ones < 60U)) ? "在翻转（时钟活着）"
                                             : "恒定不变（这一路时钟没起来）");
+    return ones;
 }
 
 void board_selftest_clocks(void)
 {
     APP_PRINT("[自检] 时钟脚采样\r\n");
-    clock_sample(PIN_REF50, "P905 REF50CK");
-    clock_sample(PIN_MCK,   "P713 MCLK");
+    (void) clock_sample(PIN_REF50, "P905 REF50CK");
+    (void) clock_sample(PIN_MCK,   "P713 MCLK");
 }
 
 /* ------------------------------------------------------------------ 总入口 */
 
 void board_selftest_run(void)
 {
-    APP_PRINT("\r\n===== 外接模块自检 =====\r\n");
+    APP_PRINT("\r\n===== 外接模块自检（上电，MCLK 尚未启动）=====\r\n");
     board_selftest_pins();
     board_selftest_i2c_bitbang();
     board_selftest_mdio();
     board_selftest_clocks();
+    APP_PRINT("[自检] 注意：这一轮 P713 MCLK 必然是静止的（GPT2 还没起），"
+              "ES8311 扫不到也说明不了问题 —— 见 MCLK 起来后的那一轮\r\n");
     APP_PRINT("===== 自检结束 =====\r\n\r\n");
+}
+
+void board_selftest_after_mclk(void)
+{
+    APP_PRINT("\r\n===== MCLK 起来之后的复测 =====\r\n");
+
+    /* ES8311 的 I2C 状态机要靠 MCLK 才转，所以这一轮才是判定它在不在的那次。
+     * 结果同时写进 g_selftest_result —— RTT 在视频/UI 线程刷屏时会丢包，
+     * 而这一轮的数据不能丢。 */
+    uint32_t const ref50_ones = clock_sample(PIN_REF50, "P905 REF50CK");
+    uint32_t const mclk_ones  = clock_sample(PIN_MCK,   "P713 MCLK");
+
+    s_first_addr = 0xFFU;
+    uint32_t const normal  = i2c_scan_with(PIN_SDA, PIN_SCL, "正接");
+    uint32_t const swapped = i2c_scan_with(PIN_SCL, PIN_SDA, "对调");
+
+    /* 扫完把两个脚还给 IIC2 外设，后面 codec 初始化要用 */
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, PIN_SCL,
+                           IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
+                           IOPORT_PERIPHERAL_IIC);
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, PIN_SDA,
+                           IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
+                           IOPORT_PERIPHERAL_IIC);
+
+    g_selftest_result[0] = 0x5E1F7E57UL;
+    g_selftest_result[1] = normal;
+    g_selftest_result[2] = swapped;
+    g_selftest_result[3] = s_first_addr;
+    g_selftest_result[4] = mclk_ones;
+    g_selftest_result[5] = ref50_ones;
+
+    APP_PRINT("[自检] MCLK 后：I2C 正接=%lu 对调=%lu 首地址=0x%02x  MCLK高=%lu/64\r\n",
+              (unsigned long) normal, (unsigned long) swapped,
+              (unsigned) s_first_addr, (unsigned long) mclk_ones);
+    APP_PRINT("[自检] 判读：P713 在翻转 + 0x18 有 ACK  -> codec 正常，往下走初始化\r\n");
+    APP_PRINT("[自检]       P713 在翻转 + 扫不到       -> MCLK 有了 codec 仍不答，查 codec 供电/CE\r\n");
+    APP_PRINT("[自检]       P713 静止                  -> GPT2 没出时钟，问题在 MCU 侧\r\n");
+    APP_PRINT("===== 复测结束 =====\r\n\r\n");
 }

@@ -11,6 +11,20 @@
 #include "board_selftest.h"
 
 
+/* 诊断开关：置 1 时**不给摄像头上电、不启 UVC 线程**。
+ *
+ * 为什么要这个：整块板 + USB 摄像头（HS，实测 2345 KB/s / 98 fps，是全系统最大
+ * 的电流负载）+ DP83848 + ES8311 现在全挂在 JDBG 那一个 USB 口上供电
+ * （硬件文档 03_hardware.adoc:190 写明 JLink-OB 的 Type-C 给核心板供 5V）。
+ * 而实测现象正好是"轻载的东西还活着、重载的东西不工作"：
+ *   · DP83848 上那颗独立晶振照常输出 50 MHz，但 PHY 本体不应答 MDIO
+ *   · ES8311 的 LDO 输出（VDD33）撑得住 I2C 上拉，但 codec 不 ACK
+ * 这是欠压/掉压的典型样子。把最大的负载摘掉再测一遍就能证实或证伪。
+ *
+ * 证实了的话解法是给 JUSB 口单独供电（全景照片里那个充电宝多半就是干这个的）。
+ */
+#define DIAG_NO_CAMERA (0)
+
 extern TX_THREAD ra_usbx_host_uvc_camera;
 /* User Thread entry function */
 void user_thread_entry(void)
@@ -19,6 +33,23 @@ void user_thread_entry(void)
     UINT status  = 0;
     UINT tx_state;
 
+#if DIAG_NO_CAMERA
+    FSP_PARAMETER_NOT_USED(tx_state);
+    APP_PRINT("\r\n[诊断模式] 摄像头不上电、UVC 线程不启动 —— "
+              "这一版只用来看卸掉最大负载之后以太网和音频是否活过来\r\n");
+    /* P407 保持低电平：JUSB 的 5V 开关关着，摄像头一点电都不吃。 */
+    status = R_IOPORT_PinCfg(&g_ioport_ctrl,
+                             BSP_IO_PORT_04_PIN_07,
+                             IOPORT_CFG_DRIVE_HIGH |
+                             IOPORT_CFG_PORT_DIRECTION_OUTPUT |
+                             IOPORT_CFG_PORT_OUTPUT_LOW);
+    if (FSP_SUCCESS != status)
+    {
+        APP_PRINT("[诊断模式] P407 拉低失败: 0x%x\r\n", status);
+    }
+    /* 给电源一点时间稳下来再测 */
+    tx_thread_sleep(500U);
+#else
     /* CPKHMI-RA8P1 V1.0: P407 drives the external JUSB 5 V VBUS switch.
      * The generic EK pin configuration does not enable this board-specific
      * supply, so assert it before the USBX Host thread starts enumerating. */
@@ -52,6 +83,7 @@ void user_thread_entry(void)
 
         APP_PRINT(" tx_thread_resume(&ra_usbx_host_uvc_camera) = %d\r\n", tx_state);
     }
+#endif
 
     /* 外接模块自检要在 mr_transport_init() 之前跑：那之后 RMAC 会接管
      * P414/P415，位翻转的 MDIO 就用不了了。 */

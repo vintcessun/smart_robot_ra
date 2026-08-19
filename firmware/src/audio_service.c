@@ -1,5 +1,6 @@
 #include "audio_service.h"
 #include "es8311_codec.h"
+#include "board_selftest.h"
 #include "mr_protocol.h"
 #include "mr_transport.h"
 #include "common_utils.h"
@@ -316,6 +317,11 @@ static fsp_err_t audio_bring_up(void)
     }
     g_es8311_diag[0] = 3U;
     R_BSP_SoftwareDelay(10U, BSP_DELAY_UNITS_MILLISECONDS);
+
+    /* MCLK 现在应该在跑了。在这里复测一次：ES8311 的 I2C 状态机要靠 MCLK 才转，
+     * 上电那一轮自检跑在 GPT 启动之前，扫不到 codec 是正常的、说明不了问题。
+     * 这一轮才是判定"codec 到底在不在"的那次。 */
+    board_selftest_after_mclk();
 
     /* MCLK 稳了，BCLK/LRCK 还没起 —— 这是配 codec 唯一可靠的窗口。 */
     g_es8311_diag[0] = 0x10U;
