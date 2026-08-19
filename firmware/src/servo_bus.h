@@ -84,6 +84,22 @@ uint32_t servo_build_packet(uint8_t * p_buf, uint8_t id, uint8_t cmd,
 /* 检查一个完整回复包的头、长度和校验和。 */
 bool servo_validate_packet(uint8_t const * p_packet, uint32_t len);
 
+/* --------------------------------------------------------- 回复的组帧 */
+
+/* 逐字节喂进来，凑齐一个校验过的包就返回它的长度，否则返回 0。
+ * 无效字节会让它退回去重新找包头 —— 半双工总线上回环、断包、噪声都很常见。
+ *
+ * 导出来（而不是藏在 .c 里）是为了能在电脑上直接测：见
+ * tools/servo_packet_test/。板上还没接舵机，这是唯一能验的一层。 */
+typedef struct st_servo_accumulator
+{
+    uint8_t  buf[SERVO_MAX_PACKET + 8U];
+    uint32_t len;
+} servo_accumulator_t;
+
+void     servo_accumulator_reset(servo_accumulator_t * p_acc);
+uint32_t servo_accumulator_push(servo_accumulator_t * p_acc, uint8_t byte);
+
 /* ------------------------------------------------------------------ 总线 */
 
 /* 打开 SCI6，按当前 PCLK 现算 115200 的分频。可以重复调用。 */

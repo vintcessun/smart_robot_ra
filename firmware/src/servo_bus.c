@@ -227,15 +227,14 @@ static fsp_err_t servo_send(uint8_t id, uint8_t cmd,
 
 /* --------------------------------------------------------- 回复的组帧 */
 
-/* 逐字节喂进来，凑齐一个校验过的包就返回它的长度，否则返回 0。
- * 无效字节会让它退回去重新找包头。 */
-typedef struct st_servo_accumulator
+/* 结构体和这两个函数的声明在 servo_bus.h —— 导出来是为了能在电脑上单测，
+ * 见头文件里的说明。 */
+void servo_accumulator_reset(servo_accumulator_t * p_acc)
 {
-    uint8_t  buf[SERVO_MAX_PACKET + 8U];
-    uint32_t len;
-} servo_accumulator_t;
+    p_acc->len = 0U;
+}
 
-static uint32_t accumulator_push(servo_accumulator_t * p_acc, uint8_t byte)
+uint32_t servo_accumulator_push(servo_accumulator_t * p_acc, uint8_t byte)
 {
     switch (p_acc->len)
     {
@@ -312,7 +311,7 @@ static bool servo_request(uint8_t id, uint8_t cmd, uint8_t * p_params, uint32_t 
     }
 
     servo_accumulator_t acc;
-    acc.len = 0U;
+    servo_accumulator_reset(&acc);
 
     ULONG const deadline = tx_time_get() + SERVO_READ_TIMEOUT_MS;
     while (((LONG) (tx_time_get() - deadline)) < 0)
@@ -322,7 +321,7 @@ static bool servo_request(uint8_t id, uint8_t cmd, uint8_t * p_params, uint32_t 
         while (rx_pop(&byte))
         {
             got_any = true;
-            uint32_t const total = accumulator_push(&acc, byte);
+            uint32_t const total = servo_accumulator_push(&acc, byte);
             if ((0U != total) &&
                 (acc.buf[4] == cmd) &&
                 ((uint32_t) acc.buf[3] == (expect + 3U)))
@@ -383,14 +382,14 @@ fsp_err_t servo_move_stop(uint8_t id)
 
 fsp_err_t servo_load_or_unload(uint8_t id, bool load)
 {
-    uint8_t const param = load ? 1U : 0U;
+    uint8_t const param = (uint8_t) (load ? 1U : 0U);
     return servo_send(id, SERVO_LOAD_OR_UNLOAD_WRITE, &param, 1U);
 }
 
 fsp_err_t servo_led_ctrl(uint8_t id, bool on)
 {
     /* 协议是反的：0 = 常亮，1 = 灭。 */
-    uint8_t const param = on ? 0U : 1U;
+    uint8_t const param = (uint8_t) (on ? 0U : 1U);
     return servo_send(id, SERVO_LED_CTRL_WRITE, &param, 1U);
 }
 
