@@ -155,6 +155,8 @@ static uint32_t s_test_phase_q16;
  * 数据线上的比特跟着走，所以送全 0 时发送脚必然恒低、送全 1 时必然恒高；
  * 而由 codec 驱动的那根接收脚不会跟着我们变。 */
 static volatile uint32_t s_test_dc_mode;
+/* 测试音的门控计数，单位是块（每块 20 ms）。 */
+static uint32_t s_test_gate_blocks;
 
 static void audio_fill_test_tone(int16_t * p_dst_mono)
 {
@@ -168,6 +170,23 @@ static void audio_fill_test_tone(int16_t * p_dst_mono)
         }
         return;
     }
+    /* 门控：响 25 块（0.5 s）、静音 25 块（0.5 s），循环。
+     *
+     * 这是给耳朵用的判据。喇叭现在放出来是"沙沙的杂音"，需要区分两种情况：
+     *   · 噪声跟着 0.5 秒一断一续 -> 我们的数据确实进了 DAC，只是被解错了
+     *     （I2S 格式/对齐问题），因为静音那半秒 DAC 收到的是真正的 0；
+     *   · 噪声连续不变            -> 数据压根没到 DAC，噪声另有来源。
+     * 数字静音送的是 0x0000，格式对不对都会让 DAC 输出直流零，必然安静。 */
+    s_test_gate_blocks++;
+    if (0U != ((s_test_gate_blocks / 25U) & 1U))
+    {
+        for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+        {
+            p_dst_mono[i] = 0;
+        }
+        return;
+    }
+
     for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
     {
         p_dst_mono[i]      = (0U == (s_test_phase_q16 & 0x8000U)) ? 8000 : -8000;

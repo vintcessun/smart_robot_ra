@@ -229,10 +229,17 @@ fsp_err_t es8311_codec_init_16k_i2s(void)
     /* Use 0 dB DAC volume for the high-SNR speaker diagnostic.  The example's
      * 60 percent value (0x99) is about -19 dB and can be buried by board noise. */
     /* Keep internal sidetone quiet enough to avoid immediate feedback. */
-    /* DAC 音量。原值 0x60 是给高信噪比喇叭诊断用的，但这块 WeAct 模块上
-     * 喇叭和麦克风挨着，实测放提示音时麦克风直接采到饱和（峰值 32768）。
-     * 降到 0x38 仍然清楚，但不会啸叫。上位机可用 CMD_VOLUME 随时改。 */
-    FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x32, 0x38), FSP_ERR_ABORTED);
+    /* DAC 音量，REG32：0x00 = -95.5 dB，0.5 dB 一档，0xBF = 0 dB。
+     *
+     * 这里必须在开机时写死一个够大的值，**不能指望运行时用 CMD_VOLUME 去调**：
+     * BCLK/LRCK 一跑起来这块板的 I2C 就不可靠（实测回读 16 个寄存器只成功 2~4
+     * 个，只有 MCLK 时也一样），运行时的写有很大概率根本没落地。之前"把音量
+     * 拉到 0 dB 仍然没声音"那次测试就是走的运行时通路，结论不作数。
+     *
+     * 曾经降到 0x38 是因为"麦克风采到饱和 32768"，但后来查明那个饱和是
+     * P406（codec 的数据输出脚）恒定不翻转产生的垃圾数据，不是真的声学回授，
+     * 所以那个理由不成立。 */
+    FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x32, 0xBF), FSP_ERR_ABORTED);
     FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x17, 0xC8), FSP_ERR_ABORTED);
     FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x14, 0x1A), FSP_ERR_ABORTED);
     /* Maximum analogue ADC scale for an unambiguous microphone-presence test.
