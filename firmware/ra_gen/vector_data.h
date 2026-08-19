@@ -6,7 +6,7 @@
         #endif
                 /* Number of interrupts allocated */
         #ifndef VECTOR_DATA_IRQ_COUNT
-        #define VECTOR_DATA_IRQ_COUNT    (24)
+        #define VECTOR_DATA_IRQ_COUNT    (28)
         #endif
         /* ISR prototypes */
         void usbfs_interrupt_handler(void);
@@ -34,6 +34,11 @@
         void sci_b_spi_tei_isr(void);
         void sci_b_spi_eri_isr(void);
         void gt911_irq_isr(void);
+        /* --- 手工追加：舵机总线 SCI6 UART --- */
+        void sci_b_uart_rxi_isr(void);
+        void sci_b_uart_txi_isr(void);
+        void sci_b_uart_tei_isr(void);
+        void sci_b_uart_eri_isr(void);
 
         /* Vector table allocations */
         #define VECTOR_NUMBER_USBFS_INT ((IRQn_Type) 0) /* USBFS INT (USBFS interrupt) */
@@ -86,8 +91,17 @@
         #define SCI4_ERI_IRQn          ((IRQn_Type) 22)
         #define VECTOR_NUMBER_ICU_IRQ11 ((IRQn_Type) 23) /* GT911 INT on P006 */
         #define ICU_IRQ11_IRQn          ((IRQn_Type) 23)
+        /* --- 手工追加：舵机总线 SCI6 UART（TXD6=P908 / RXD6=P909）--- */
+        #define VECTOR_NUMBER_SCI6_RXI ((IRQn_Type) 24) /* SCI6 RXI */
+        #define SCI6_RXI_IRQn          ((IRQn_Type) 24)
+        #define VECTOR_NUMBER_SCI6_TXI ((IRQn_Type) 25) /* SCI6 TXI */
+        #define SCI6_TXI_IRQn          ((IRQn_Type) 25)
+        #define VECTOR_NUMBER_SCI6_TEI ((IRQn_Type) 26) /* SCI6 TEI */
+        #define SCI6_TEI_IRQn          ((IRQn_Type) 26)
+        #define VECTOR_NUMBER_SCI6_ERI ((IRQn_Type) 27) /* SCI6 ERI */
+        #define SCI6_ERI_IRQn          ((IRQn_Type) 27)
         /* The number of entries required for the ICU vector table. */
-        #define BSP_ICU_VECTOR_NUM_ENTRIES (24)
+        #define BSP_ICU_VECTOR_NUM_ENTRIES (28)
 
         #ifdef __cplusplus
         }

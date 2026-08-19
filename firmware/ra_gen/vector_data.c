@@ -30,6 +30,11 @@
             [21] = sci_b_spi_tei_isr, /* SCI4 TEI */
             [22] = sci_b_spi_eri_isr, /* SCI4 ERI */
             [23] = gt911_irq_isr,     /* ICU IRQ11 (GT911 INT, P006) */
+            /* --- 手工追加：舵机总线（LX-16A，SCI6 UART，P908/P909）--- */
+            [24] = sci_b_uart_rxi_isr, /* SCI6 RXI */
+            [25] = sci_b_uart_txi_isr, /* SCI6 TXI */
+            [26] = sci_b_uart_tei_isr, /* SCI6 TEI */
+            [27] = sci_b_uart_eri_isr, /* SCI6 ERI */
         };
         #if BSP_FEATURE_ICU_HAS_IELSR
         const bsp_interrupt_event_t g_interrupt_event_link_select[BSP_ICU_VECTOR_NUM_ENTRIES] =
@@ -60,6 +65,11 @@
             [21] = BSP_PRV_VECT_ENUM(EVENT_SCI4_TEI,GROUP21), /* SCI4 TEI */
             [22] = BSP_PRV_VECT_ENUM(EVENT_SCI4_ERI,GROUP22), /* SCI4 ERI */
             [23] = BSP_PRV_VECT_ENUM(EVENT_ICU_IRQ11,GROUP23), /* ICU IRQ11 */
+            /* --- 手工追加：舵机总线 SCI6 --- */
+            [24] = BSP_PRV_VECT_ENUM(EVENT_SCI6_RXI,GROUP24), /* SCI6 RXI */
+            [25] = BSP_PRV_VECT_ENUM(EVENT_SCI6_TXI,GROUP25), /* SCI6 TXI */
+            [26] = BSP_PRV_VECT_ENUM(EVENT_SCI6_TEI,GROUP26), /* SCI6 TEI */
+            [27] = BSP_PRV_VECT_ENUM(EVENT_SCI6_ERI,GROUP27), /* SCI6 ERI */
         };
         #endif
         #endif

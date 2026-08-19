@@ -1,0 +1,431 @@
+#include "servo_bus.h"
+#include "servo_data.h"
+#include "common_utils.h"
+#include "tx_api.h"
+#include <string.h>
+
+/* 舵机总线的固定波特率，协议写死的。 */
+#define SERVO_BAUD_RATE        (115200U)
+/* BaudCalculate 能接受的误差，千分之。5% 是 FSP 例程的常用值。 */
+#define SERVO_BAUD_ERROR_X1000 (5000U)
+
+/* 一个舵机最多等多久回话。115200 下一帧回复 8 字节约 0.7 ms，20 ms 是很宽的
+ * 余量；24 个关节全不答也才 480 ms，不会把动作队列堵太久。 */
+#define SERVO_READ_TIMEOUT_MS  (20U)
+
+/* 发送完成最多等多久。10 字节 @115200 约 0.9 ms。 */
+#define SERVO_TX_TIMEOUT_MS    (20U)
+
+/* 收到的字节先进这个环，再由调用线程慢慢解析。
+ * 生产者只有 RXI 中断，消费者只有舵机线程，所以不用加锁 —— 但下标必须是
+ * volatile，而且写入顺序是"先写数据再推进 head"。 */
+#define SERVO_RX_RING_BYTES    (64U)
+
+static uint8_t           s_rx_ring[SERVO_RX_RING_BYTES];
+static volatile uint32_t s_rx_head;
+static uint32_t          s_rx_tail;
+
+static TX_SEMAPHORE  s_tx_done;
+static bool          s_ready;
+static volatile bool s_tx_error;
+
+volatile uint32_t g_servo_tx_packets;
+volatile uint32_t g_servo_tx_errors;
+volatile uint32_t g_servo_rx_bytes;
+volatile uint32_t g_servo_rx_frames;
+volatile uint32_t g_servo_read_timeouts;
+
+/* ---------------------------------------------------------------- 包处理 */
+
+uint8_t servo_checksum(uint8_t const * p_payload, uint32_t len)
+{
+    uint8_t sum = 0U;
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        sum = (uint8_t) (sum + p_payload[i]);
+    }
+    return (uint8_t) ~sum;
+}
+
+uint32_t servo_build_packet(uint8_t * p_buf, uint8_t id, uint8_t cmd,
+                            uint8_t const * p_params, uint32_t param_len)
+{
+    if ((NULL == p_buf) || (param_len > 4U) || ((param_len > 0U) && (NULL == p_params)))
+    {
+        return 0U;
+    }
+
+    p_buf[0] = 0x55U;
+    p_buf[1] = 0x55U;
+    p_buf[2] = id;
+    p_buf[3] = (uint8_t) (param_len + 3U);
+    p_buf[4] = cmd;
+    for (uint32_t i = 0U; i < param_len; i++)
+    {
+        p_buf[5U + i] = p_params[i];
+    }
+
+    uint32_t const total = 6U + param_len;
+    p_buf[total - 1U] = servo_checksum(&p_buf[2], total - 3U);
+    return total;
+}
+
+bool servo_validate_packet(uint8_t const * p_packet, uint32_t len)
+{
+    if ((NULL == p_packet) || (len < 6U) ||
+        (0x55U != p_packet[0]) || (0x55U != p_packet[1]) ||
+        (len != ((uint32_t) p_packet[3] + 3U)))
+    {
+        return false;
+    }
+    return (p_packet[len - 1U] == servo_checksum(&p_packet[2], len - 3U));
+}
+
+/* ------------------------------------------------------------ 收发底层 */
+
+void servo_uart_callback(uart_callback_args_t * p_args)
+{
+    if (NULL == p_args)
+    {
+        return;
+    }
+
+    switch (p_args->event)
+    {
+        case UART_EVENT_RX_CHAR:
+        {
+            /* 没挂 Read()、也没配 DTC 的时候，FSP 每收到一个字节就用这个事件
+             * 把它交上来。环满了丢新的：丢最老的会把一个包从中间撕开，而
+             * 上层每次读之前本来就会先清空环。 */
+            uint32_t const head = s_rx_head;
+            uint32_t const next = (head + 1U) % SERVO_RX_RING_BYTES;
+            if (next != s_rx_tail)
+            {
+                s_rx_ring[head] = (uint8_t) p_args->data;
+                s_rx_head       = next;
+            }
+            g_servo_rx_bytes++;
+            break;
+        }
+
+        case UART_EVENT_TX_COMPLETE:
+            s_tx_error = false;
+            (void) tx_semaphore_put(&s_tx_done);
+            break;
+
+        case UART_EVENT_ERR_PARITY:
+        case UART_EVENT_ERR_FRAMING:
+        case UART_EVENT_ERR_OVERFLOW:
+        case UART_EVENT_BREAK_DETECT:
+            g_servo_tx_errors++;
+            break;
+
+        default:
+            break;
+    }
+}
+
+static void rx_flush(void)
+{
+    s_rx_tail = s_rx_head;
+}
+
+static bool rx_pop(uint8_t * p_byte)
+{
+    if (s_rx_tail == s_rx_head)
+    {
+        return false;
+    }
+    *p_byte   = s_rx_ring[s_rx_tail];
+    s_rx_tail = (s_rx_tail + 1U) % SERVO_RX_RING_BYTES;
+    return true;
+}
+
+fsp_err_t servo_bus_init(void)
+{
+    if (s_ready)
+    {
+        return FSP_SUCCESS;
+    }
+
+    if (TX_SUCCESS != tx_semaphore_create(&s_tx_done, (CHAR *) "servo tx", 0U))
+    {
+        return FSP_ERR_INTERNAL;
+    }
+
+    /* 波特率现算，不手抄寄存器：时钟树一动，手抄的那组 brr/cks 就错了，
+     * 而且错法是"能跑但全是帧错误"，很难查。 */
+    fsp_err_t err = R_SCI_B_UART_BaudCalculate(SERVO_BAUD_RATE,
+                                               false,
+                                               SERVO_BAUD_ERROR_X1000,
+                                               &g_servo_uart_baud);
+    if (FSP_SUCCESS != err)
+    {
+        APP_PRINT("SERVO: 算 %u 波特率失败 0x%x\r\n", (unsigned) SERVO_BAUD_RATE, err);
+        return err;
+    }
+
+    err = g_servo_uart.p_api->open(g_servo_uart.p_ctrl, g_servo_uart.p_cfg);
+    if ((FSP_SUCCESS != err) && (FSP_ERR_ALREADY_OPEN != err))
+    {
+        APP_PRINT("SERVO: SCI6 打开失败 0x%x\r\n", err);
+        return err;
+    }
+
+    rx_flush();
+    s_ready = true;
+    APP_PRINT("SERVO: 总线就绪 SCI6 %u 8N1（TXD6=P908 / RXD6=P909）\r\n",
+              (unsigned) SERVO_BAUD_RATE);
+    return FSP_SUCCESS;
+}
+
+bool servo_bus_ready(void)
+{
+    return s_ready;
+}
+
+/* 组包 + 发出去 + 等真的发完。半双工总线上"等发完"不是可选项：
+ * TDR 还没排空就去收，收到的全是自己。 */
+static fsp_err_t servo_send(uint8_t id, uint8_t cmd,
+                            uint8_t const * p_params, uint32_t param_len)
+{
+    if (!s_ready)
+    {
+        return FSP_ERR_NOT_OPEN;
+    }
+    if ((id > SERVO_BROADCAST_ID) || (param_len > 4U))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    uint8_t        packet[SERVO_MAX_PACKET];
+    uint32_t const len = servo_build_packet(packet, id, cmd, p_params, param_len);
+    if (0U == len)
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+
+    while (TX_SUCCESS == tx_semaphore_get(&s_tx_done, TX_NO_WAIT)) { }
+    s_tx_error = false;
+
+    fsp_err_t err = g_servo_uart.p_api->write(g_servo_uart.p_ctrl, packet, len);
+    if (FSP_SUCCESS != err)
+    {
+        g_servo_tx_errors++;
+        return err;
+    }
+
+    if (TX_SUCCESS != tx_semaphore_get(&s_tx_done, SERVO_TX_TIMEOUT_MS))
+    {
+        g_servo_tx_errors++;
+        return FSP_ERR_TIMEOUT;
+    }
+
+    g_servo_tx_packets++;
+    return s_tx_error ? FSP_ERR_ABORTED : FSP_SUCCESS;
+}
+
+/* --------------------------------------------------------- 回复的组帧 */
+
+/* 逐字节喂进来，凑齐一个校验过的包就返回它的长度，否则返回 0。
+ * 无效字节会让它退回去重新找包头。 */
+typedef struct st_servo_accumulator
+{
+    uint8_t  buf[SERVO_MAX_PACKET + 8U];
+    uint32_t len;
+} servo_accumulator_t;
+
+static uint32_t accumulator_push(servo_accumulator_t * p_acc, uint8_t byte)
+{
+    switch (p_acc->len)
+    {
+        case 0U:
+        case 1U:
+            if (0x55U == byte)
+            {
+                p_acc->buf[p_acc->len] = byte;
+                p_acc->len++;
+            }
+            else
+            {
+                p_acc->len = 0U;
+            }
+            return 0U;
+
+        case 2U:
+            /* ID。容忍多出来的一个 0x55：连着三个 0x55 之后我们仍然站在包头上。 */
+            if (0x55U == byte)
+            {
+                return 0U;
+            }
+            p_acc->buf[2] = byte;
+            p_acc->len    = 3U;
+            return 0U;
+
+        case 3U:
+            /* Length 必须放得进缓冲。 */
+            if ((byte < 3U) || (byte > (uint8_t) (sizeof(p_acc->buf) - 3U)))
+            {
+                p_acc->len = 0U;
+                return 0U;
+            }
+            p_acc->buf[3] = byte;
+            p_acc->len    = 4U;
+            return 0U;
+
+        default:
+        {
+            p_acc->buf[p_acc->len] = byte;
+            p_acc->len++;
+            uint32_t const total = (uint32_t) p_acc->buf[3] + 3U;
+            if (p_acc->len < total)
+            {
+                return 0U;
+            }
+            p_acc->len = 0U;
+            if (servo_validate_packet(p_acc->buf, total))
+            {
+                g_servo_rx_frames++;
+                return total;
+            }
+            return 0U;
+        }
+    }
+}
+
+/* 发一条读命令，等它的回复，把参数拷进 p_params。
+ *
+ * 半双工总线会把我们自己发出去的请求包原样回环回来。不需要专门滤掉：请求包的
+ * 参数个数是 0（Length=3），回复包是 n（Length=n+3），下面那个长度检查天然就把
+ * 回环那条挡住了。 */
+static bool servo_request(uint8_t id, uint8_t cmd, uint8_t * p_params, uint32_t expect)
+{
+    if (!s_ready)
+    {
+        return false;
+    }
+
+    rx_flush();
+    if (FSP_SUCCESS != servo_send(id, cmd, NULL, 0U))
+    {
+        return false;
+    }
+
+    servo_accumulator_t acc;
+    acc.len = 0U;
+
+    ULONG const deadline = tx_time_get() + SERVO_READ_TIMEOUT_MS;
+    while (((LONG) (tx_time_get() - deadline)) < 0)
+    {
+        uint8_t byte;
+        bool    got_any = false;
+        while (rx_pop(&byte))
+        {
+            got_any = true;
+            uint32_t const total = accumulator_push(&acc, byte);
+            if ((0U != total) &&
+                (acc.buf[4] == cmd) &&
+                ((uint32_t) acc.buf[3] == (expect + 3U)))
+            {
+                memcpy(p_params, &acc.buf[5], expect);
+                return true;
+            }
+        }
+        if (!got_any)
+        {
+            tx_thread_sleep(1U);
+        }
+    }
+
+    g_servo_read_timeouts++;
+    return false;
+}
+
+/* ------------------------------------------------------------------ 动作 */
+
+fsp_err_t servo_move_time_write(uint8_t id, uint16_t units, uint16_t time_ms)
+{
+    if ((units > SERVO_POS_MAX) || (time_ms > SERVO_TIME_MAX_MS))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+    uint8_t const params[4] =
+    {
+        (uint8_t) (units & 0xFFU), (uint8_t) (units >> 8),
+        (uint8_t) (time_ms & 0xFFU), (uint8_t) (time_ms >> 8)
+    };
+    return servo_send(id, SERVO_MOVE_TIME_WRITE, params, sizeof(params));
+}
+
+fsp_err_t servo_move_time_wait_write(uint8_t id, uint16_t units, uint16_t time_ms)
+{
+    if ((units > SERVO_POS_MAX) || (time_ms > SERVO_TIME_MAX_MS))
+    {
+        return FSP_ERR_INVALID_ARGUMENT;
+    }
+    uint8_t const params[4] =
+    {
+        (uint8_t) (units & 0xFFU), (uint8_t) (units >> 8),
+        (uint8_t) (time_ms & 0xFFU), (uint8_t) (time_ms >> 8)
+    };
+    return servo_send(id, SERVO_MOVE_TIME_WAIT_WRITE, params, sizeof(params));
+}
+
+fsp_err_t servo_move_start(uint8_t id)
+{
+    return servo_send(id, SERVO_MOVE_START, NULL, 0U);
+}
+
+fsp_err_t servo_move_stop(uint8_t id)
+{
+    return servo_send(id, SERVO_MOVE_STOP, NULL, 0U);
+}
+
+fsp_err_t servo_load_or_unload(uint8_t id, bool load)
+{
+    uint8_t const param = load ? 1U : 0U;
+    return servo_send(id, SERVO_LOAD_OR_UNLOAD_WRITE, &param, 1U);
+}
+
+fsp_err_t servo_led_ctrl(uint8_t id, bool on)
+{
+    /* 协议是反的：0 = 常亮，1 = 灭。 */
+    uint8_t const param = on ? 0U : 1U;
+    return servo_send(id, SERVO_LED_CTRL_WRITE, &param, 1U);
+}
+
+bool servo_read_position(uint8_t id, uint16_t * p_units)
+{
+    uint8_t data[2];
+    if ((NULL == p_units) || (!servo_request(id, SERVO_POS_READ, data, sizeof(data))))
+    {
+        return false;
+    }
+    int16_t const raw = (int16_t) ((uint16_t) data[0] | ((uint16_t) data[1] << 8));
+    /* 位置可能是负的（角度偏置校准之后零点附近会越界）。夹到 0 而不是当成读
+     * 失败：舵机确实答了，只是它停在行程端点。 */
+    *p_units = (raw < 0) ? 0U : (uint16_t) raw;
+    return true;
+}
+
+bool servo_read_vin(uint8_t id, uint16_t * p_millivolts)
+{
+    uint8_t data[2];
+    if ((NULL == p_millivolts) || (!servo_request(id, SERVO_VIN_READ, data, sizeof(data))))
+    {
+        return false;
+    }
+    *p_millivolts = (uint16_t) ((uint16_t) data[0] | ((uint16_t) data[1] << 8));
+    return true;
+}
+
+bool servo_read_temperature(uint8_t id, uint8_t * p_celsius)
+{
+    uint8_t data[1];
+    if ((NULL == p_celsius) || (!servo_request(id, SERVO_TEMP_READ, data, sizeof(data))))
+    {
+        return false;
+    }
+    *p_celsius = data[0];
+    return true;
+}

@@ -4,6 +4,7 @@
 #include "mr_video.h"
 #include "audio_service.h"
 #include "app_face_ui.h"
+#include "motion.h"
 #include "common_utils.h"
 #include "tx_api.h"
 #include "nx_api.h"
@@ -41,6 +42,116 @@ static void send_pong(void)
     body[3] = (uint8_t) ((uptime >> 16) & 0xFFU);
     body[4] = (uint8_t) ((uptime >> 24) & 0xFFU);
     (void) mr_send(MR_CHANNEL_CTRL, MR_KIND_CONTROL, 0U, 0U, 1U, uptime, body, sizeof(body));
+}
+
+void mr_ctrl_send_servo_state(uint8_t const * p_body, uint32_t len)
+{
+    if ((NULL == p_body) || (len < 2U) || (len > MR_MAX_PAYLOAD))
+    {
+        return;
+    }
+    /* 板->PC 的事件不带序号语义，seq 恒 0 就行 —— 上位机按 cmd 分发。 */
+    (void) mr_send(MR_CHANNEL_CTRL, MR_KIND_CONTROL, 0U, 0U, 1U,
+                   mr_uptime_ms(), p_body, len);
+}
+
+/* 上位机下发的舵机命令只在这里**解包 + 排队**，一个字节都不往串口写。
+ *
+ * 串口是独占的：一帧 24 个关节要占住它二十多毫秒，整帧走完还要等 time_ms。
+ * 在这个循环里直接写总线，放音、表情、PONG 全跟着卡 —— 和 ESP32 那版
+ * media/mod.rs 的注释是同一个理由。执行在 motion.c 的舵机线程里。 */
+static void dispatch_servo(uint8_t cmd, uint8_t const * args, uint32_t arg_len)
+{
+    motion_command_t command;
+
+    switch (cmd)
+    {
+        /* id(1) + 位置(2 LE) + 时长ms(2 LE) */
+        case MR_CMD_SERVO:
+            if (5U != arg_len)
+            {
+                APP_PRINT("MR ctrl: SERVO 参数应当是 5 字节，收到 %lu\r\n",
+                          (unsigned long) arg_len);
+                return;
+            }
+            command.kind     = MOTION_KIND_ONE;
+            command.count    = 1U;
+            command.ids[0]   = args[0];
+            command.units[0] = (uint16_t) ((uint16_t) args[1] | ((uint16_t) args[2] << 8));
+            command.time_ms  = (uint16_t) ((uint16_t) args[3] | ((uint16_t) args[4] << 8));
+            break;
+
+        /* 时长(2 LE) + 关节数(1) + N*(id(1) + 位置(2 LE))
+         *
+         * id **显式带着**，不是"下标 + 1"：那台机器人的关节 id 是 11/12/.../51
+         * 那一套，既不连续也不从 1 开始。按下标推会把位置发给完全不相干的关节，
+         * 而且两边都不会报错。 */
+        case MR_CMD_SERVO_FRAME:
+        {
+            if (arg_len < 3U)
+            {
+                APP_PRINT("MR ctrl: SERVO_FRAME 至少要 3 字节头，收到 %lu\r\n",
+                          (unsigned long) arg_len);
+                return;
+            }
+            uint32_t const count = args[2];
+            if (count > MOTION_MAX_JOINTS)
+            {
+                APP_PRINT("MR ctrl: 一帧 %lu 个关节，超过 %u 个，丢掉\r\n",
+                          (unsigned long) count, (unsigned) MOTION_MAX_JOINTS);
+                return;
+            }
+            if ((arg_len - 3U) != (count * 3U))
+            {
+                APP_PRINT("MR ctrl: SERVO_FRAME 说有 %lu 个关节，但后面只有 %lu 字节\r\n",
+                          (unsigned long) count, (unsigned long) (arg_len - 3U));
+                return;
+            }
+            command.kind    = MOTION_KIND_FRAME;
+            command.time_ms = (uint16_t) ((uint16_t) args[0] | ((uint16_t) args[1] << 8));
+            command.count   = (uint8_t) count;
+            for (uint32_t i = 0U; i < count; i++)
+            {
+                uint8_t const * const p = &args[3U + (i * 3U)];
+                command.ids[i]   = p[0];
+                command.units[i] = (uint16_t) ((uint16_t) p[1] | ((uint16_t) p[2] << 8));
+            }
+            break;
+        }
+
+        /* 个数(1) + N*id(1) */
+        case MR_CMD_SERVO_READ:
+        {
+            if (arg_len < 1U)
+            {
+                APP_PRINT("MR ctrl: SERVO_READ 没带个数\r\n");
+                return;
+            }
+            uint32_t const count = args[0];
+            if ((count > MOTION_MAX_JOINTS) || ((arg_len - 1U) != count))
+            {
+                APP_PRINT("MR ctrl: SERVO_READ 的个数和 id 数对不上，收到 %lu 字节\r\n",
+                          (unsigned long) arg_len);
+                return;
+            }
+            command.kind    = MOTION_KIND_READ;
+            command.time_ms = 0U;
+            command.count   = (uint8_t) count;
+            for (uint32_t i = 0U; i < count; i++)
+            {
+                command.ids[i] = args[1U + i];
+            }
+            break;
+        }
+
+        default:
+            return;
+    }
+
+    if (!motion_try_send(&command))
+    {
+        APP_PRINT("MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）\r\n");
+    }
 }
 
 static void dispatch(uint8_t const * p_payload, uint32_t len)
@@ -115,8 +226,7 @@ static void dispatch(uint8_t const * p_payload, uint32_t len)
         case MR_CMD_SERVO:
         case MR_CMD_SERVO_FRAME:
         case MR_CMD_SERVO_READ:
-            APP_PRINT("MR ctrl: SERVO cmd=0x%02x len=%lu (板上无舵机)\r\n",
-                      (unsigned) cmd, (unsigned long) arg_len);
+            dispatch_servo(cmd, args, arg_len);
             break;
 
         default:

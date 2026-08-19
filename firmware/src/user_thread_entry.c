@@ -8,6 +8,7 @@
 #include "mr_ctrl.h"
 #include "audio_service.h"
 #include "ui_thread_entry.h"
+#include "motion.h"
 #include "board_selftest.h"
 
 
@@ -124,6 +125,14 @@ void user_thread_entry(void)
         APP_PRINT("UI thread start failed: 0x%x\r\n", err);
     }
 
+
+    /* 舵机总线也不依赖网络，同样放在网络前面 —— 这样即使以太网没通，
+     * RTT 里也能看到 SCI6 有没有正常打开。它自带一个线程，收到命令才动总线。 */
+    err = motion_start();
+    if (FSP_SUCCESS != err)
+    {
+        APP_PRINT("Motion thread start failed: 0x%x\r\n", err);
+    }
 
     /* 网络必须最先起来：控制线程和音频线程都要往 socket 上发东西。 */
     UINT const net_status = mr_transport_init();

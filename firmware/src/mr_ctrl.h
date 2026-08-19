@@ -14,4 +14,11 @@ fsp_err_t mr_ctrl_start(void);
 /* 线程主体，内部是死循环，不返回。一般不用直接调。 */
 void mr_ctrl_run(void);
 
+/* 把一条 0x8D SERVO_STATE 发回上位机。p_body[0] 必须已经是 MR_CMD_SERVO_STATE。
+ *
+ * 给 motion.c 用的：舵机线程读完一批关节的位置之后调这个。控制口的 socket 由
+ * mr_transport 管着，发送是线程安全的（NetX 的 udp_socket_send 自己带锁），
+ * 所以不用绕回控制线程。 */
+void mr_ctrl_send_servo_state(uint8_t const * p_body, uint32_t len);
+
 #endif /* MR_CTRL_H */

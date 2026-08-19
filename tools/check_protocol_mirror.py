@@ -122,8 +122,13 @@ def main(verbose: bool = False) -> int:
     if not c_cmds:
         _problems.append("解析不出 C 那份的 MR_CMD_* —— 这个脚本的正则要跟着改")
         print("  ✗ 解析不出 C 那份的 MR_CMD_*")
+    # 板子单方面加的诊断上报，**故意**不进服务端：它只用来把"传输弄坏了"和
+    # "采集就已经坏了"分开（见 mr_protocol.h 里 MR_CMD_FRAME_CRC 的说明），
+    # 服务端不需要解析它。所以它出现在 C 这边不算两边对不上。
+    BOARD_ONLY = {"FRAME_CRC"}
+
     missing = sorted(set(p_cmds) - set(c_cmds))
-    extra = sorted(set(c_cmds) - set(p_cmds))
+    extra = sorted(set(c_cmds) - set(p_cmds) - BOARD_ONLY)
     for name in sorted(set(c_cmds) & set(p_cmds), key=lambda k: p_cmds[k]):
         check(f"命令 {name}", c_cmds[name], p_cmds[name], verbose=verbose)
     if missing:
@@ -134,7 +139,7 @@ def main(verbose: bool = False) -> int:
         print(f"  ✗ C 那份有、Python 不认识：{extra}")
 
     print("\n方向位（PC→板 最高位 0，板→PC 最高位 1）：")
-    replies = {"PONG", "WAKE", "SERVO_STATE"}
+    replies = {"PONG", "WAKE", "SERVO_STATE", "FRAME_CRC"}
     bad_dir = [f"{n}(0x{v:02X})" for n, v in c_cmds.items()
                if bool(v & 0x80) != (n in replies)]
     if bad_dir:
@@ -143,7 +148,7 @@ def main(verbose: bool = False) -> int:
     elif verbose:
         print(f"  ✓ {len(c_cmds)} 个命令字的方向位都对")
 
-    print("\n舵机量程与整帧上限（本板没有舵机，但契约要对得上）：")
+    print("\n舵机量程与整帧上限（LX-16A 协议已移植到 SCI6，见 firmware/src/servo_bus.c）：")
     check("POS_MAX", _c_const(c, "MR_POS_MAX"), _py_const(py, "POS_MAX"), verbose=verbose)
     check("TIME_MAX_MS", _c_const(c, "MR_TIME_MAX_MS"), _py_const(py, "TIME_MAX_MS"), verbose=verbose)
     check("MAX_JOINTS", _c_const(c, "MR_MAX_JOINTS"), _py_const(py, "MAX_JOINTS"), verbose=verbose)
