@@ -15,6 +15,16 @@
 static volatile uint8_t s_divider = 1U;
 static volatile bool    s_enabled = true;
 
+/* 发送循环的运行计数，供 J-Link 直读排查用。
+ * g_video_loops 每转一圈加一，g_video_claim_fail 记录 mjpeg_bridge_claim() 失败次数
+ * —— 两者一起就能区分"线程卡死了"和"线程在转但摄像头不出帧"。 */
+volatile uint32_t g_video_loops;
+volatile uint32_t g_video_claim_fail;
+volatile uint32_t g_video_sent;
+volatile uint32_t g_video_failed;
+volatile uint32_t g_video_skipped;
+volatile uint32_t g_video_oversize;
+
 void mr_video_set_enabled(bool enabled)
 {
     s_enabled = enabled;
@@ -28,11 +38,20 @@ void mr_video_set_divider(uint8_t divider)
 void mr_video_sender_run(void)
 {
     uint16_t seq = 0U;
-    uint32_t sent_frames = 0U;
-    uint32_t failed_frames = 0U;
-    uint32_t skipped_frames = 0U;
-    uint32_t oversize_frames = 0U;
+    /* 这些计数器都是文件作用域的（见文件开头），不是局部变量 —— 这样出问题时
+     * 可以用 J-Link 直接从内存里读。RTT 在多线程刷屏时会丢行、缓冲还会绕回去
+     * 混进上一次运行的内容，不能当唯一的仪器用。 */
+    g_video_loops = 0U;
+    g_video_claim_fail = 0U;
+    g_video_sent = 0U;
+    g_video_failed = 0U;
+    g_video_skipped = 0U;
+    g_video_oversize = 0U;
     uint32_t frame_counter = 0U;
+#define sent_frames     g_video_sent
+#define failed_frames   g_video_failed
+#define skipped_frames  g_video_skipped
+#define oversize_frames g_video_oversize
     uint32_t report_tick = tx_time_get();
 
     while (true)
@@ -47,8 +66,10 @@ void mr_video_sender_run(void)
         uint32_t frame_size = 0U;
         uint32_t frame_id = 0U;
         uint32_t timestamp_ms = 0U;
+        g_video_loops++;
         if (!mjpeg_bridge_claim(&frame, &frame_size, &frame_id, &timestamp_ms))
         {
+            g_video_claim_fail++;
             tx_thread_sleep(1U);
             continue;
         }

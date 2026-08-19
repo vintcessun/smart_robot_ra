@@ -10,6 +10,9 @@
  * 对一句提示语足够清楚。解码器就在下面，每次出一块 20 ms。
  */
 #include "congrats_pcm.h"
+#include <stddef.h>
+
+#if CONGRATS_PCM_ENABLE
 
 const uint32_t g_congrats_pcm_samples = 19840U;
 
@@ -697,3 +700,27 @@ uint32_t congrats_decode(congrats_state_t * p_state, int16_t * p_dst, uint32_t c
     }
     return count;
 }
+
+#else  /* !CONGRATS_PCM_ENABLE */
+
+const uint32_t g_congrats_pcm_samples = 0U;
+
+void congrats_reset(congrats_state_t * p_state)
+{
+    if (NULL != p_state)
+    {
+        p_state->pos       = 0U;
+        p_state->predictor = 0;
+        p_state->index     = 0;
+    }
+}
+
+uint32_t congrats_decode(congrats_state_t * p_state, int16_t * p_dst, uint32_t count)
+{
+    (void) p_state;
+    (void) p_dst;
+    (void) count;
+    return 0U;
+}
+
+#endif /* CONGRATS_PCM_ENABLE */

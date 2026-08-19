@@ -130,9 +130,10 @@ void user_thread_entry(void)
 
     /* 音频自带一个线程，内部按 MCLK -> codec -> SSI 的顺序初始化。
      * 它失败不该拖垮视频，所以只记一行日志继续走。 */
-    /* 音频总开关。ES8311 那条链路还没查完（喇叭出来是杂音，见
-     * docs/hardware-test-log.md 第四轮），先关掉，免得干扰网络和摄像头的调试。
-     * 查完之后把这里改回 1。 */
+    /* 音频总开关。ES8311 那条链路曾经为了不干扰网络/摄像头的调试被关掉过
+     * （喇叭出来是杂音，见 docs/hardware-test-log.md 第四轮）。现在回头查放音，
+     * 必须打开—— 否则 audio_service.c 里的自检序列根本不会跑。
+     * 要专心调网络的时候把上面那个宏改回 0 就行。 */
 #if AUDIO_SERVICE_ENABLE
     err = audio_service_start();
     if (FSP_SUCCESS != err)

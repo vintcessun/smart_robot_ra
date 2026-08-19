@@ -30,7 +30,7 @@
 /* 板子自己循环播放内置的提示音（16k/16bit/mono，见 congrats_pcm.c）。
  * 上位机一旦下发 CMD_PLAY，这个会自动让开 2 秒，免得两路音频叠在一起。 */
 #ifndef AUDIO_CONGRATS_LOOP
- #define AUDIO_CONGRATS_LOOP (1)
+ #define AUDIO_CONGRATS_LOOP (0)
 #endif
 
 #define AUDIO_STATUS_LED        BSP_IO_PORT_01_PIN_10
@@ -70,8 +70,12 @@ static volatile bool s_mic_enabled = true;
 static volatile bool s_speaking;
 static volatile uint32_t s_rx_active;
 static volatile uint32_t s_tx_active;
-static volatile int32_t  s_tx_free = 1;
-static volatile int32_t  s_tx_prepared = -1;
+/* 放音出错的记账。ISR 只标记，真正的重启在音频线程里做（close/open 不能在
+ * 中断里跑）。之前这里是「write 一失败就把 s_streaming 永久置 false」，
+ * 一次瞬时欠载就能把整条放音链路挂死 —— 听感正是“响了一下就没了”。 */
+static volatile uint32_t s_tx_faults;
+static volatile uint32_t s_last_tx_error;
+static uint32_t s_restarts;
 
 static volatile uint32_t s_blocks;
 static volatile uint32_t s_max_peak;
@@ -136,75 +140,164 @@ void audio_playback_flush(void)
     s_spk_tail = s_spk_head;
 }
 
-/* 诊断开关：把 TX 换成本地生成的 440 Hz 方波，绕开播放环、ADPCM 解码和网络。
+/* ------------------------------------------------------- 开机自检播放序列
  *
- * 用来把「喇叭放出来是杂音」这件事二分：
- *   · 方波也是杂音  -> SSIE 和 ES8311 之间的 I2S 格式/位对齐不对，跟数据无关；
- *   · 方波是干净的哔声 -> 问题在我们的数据通路（播放环 / ADPCM / 网络重采样）。
- * 波形照抄参考实现 tmp/es8311_startup_fix/audio_service.c 的 audio_fill_melody()：
- * 方波、±8000，注释里写明"故意用方波，让哔声盖过板子的底噪"。 */
-#ifndef AUDIO_TX_TEST_TONE
- #define AUDIO_TX_TEST_TONE (0)
+ * 目标：**一次烧录 + 一次试听**就能把「喇叭放出来是杂音」定死在某一段上，
+ * 而不是一个假设烧一次。开机先放一段固定序列，每段都在 RTT 上报出来，
+ * 放完自动回到正常业务（内置提示音 / 网络下发的 CMD_PLAY）。
+ *
+ * 判读方法：
+ *
+ *   1. [静音] 3 秒精确的 0x0000。数字零不管 I2S 格式对不对，DAC 收到的都是
+ *      直流零，**必然安静**。
+ *        · 这 3 秒里照样有沙沙声 -> 噪声不是我们送进去的数据产生的。最可能
+ *          是 codec 的 DSDIN 根本没收到 P405 的数据（线松 / 插到别的脚），
+ *          悬空的输入脚串到旁边 BCK/WS/MCK 上就是这个表现 —— 顺带也解释了
+ *          「REG32 音量一拉大杂音跟着变大」。这时候该去查线，不是改寄存器。
+ *        · 这 3 秒是干净的 -> 我们的比特确实进了 DAC，接着看第 3 段。
+ *
+ *   2. [直流辨认] 1 秒全 0x0000、1 秒全 0xFFFF。数据线上的比特跟着走，所以
+ *      发送脚必然跟着恒低 / 恒高，而由 codec 驱动的接收脚不会跟着变。线程
+ *      在这两秒里采 I2S 四根线的电平并打印。直流在模块 22 nF/33 kΩ 的耦合
+ *      （fc ≈ 219 Hz）后面听不见，所以这两秒本来就是静的。
+ *
+ *   3. [门控方波] 8 秒 440 Hz 方波，响 0.5 秒停 0.5 秒，一共 8 次。
+ *        · 干净的哔声而且**一直在循环** -> 放音通了。
+ *        · 只响一下就没了 -> 流被打断过，看日志里的 faults/restarts。
+ *        · 一直是杂音、但跟着门控一断一续 -> 数据进了 DAC 但被解错，这时候
+ *          才轮到 I2S 格式 / 位对齐那一堆假设。
+ *
+ * 置 0 就直接进正常业务。 */
+#ifndef AUDIO_STARTUP_DIAG
+ #define AUDIO_STARTUP_DIAG (1)
 #endif
 
-#if AUDIO_TX_TEST_TONE
-static uint32_t s_test_phase_q16;
+/* 每段多少块（每块 20 ms）。 */
+#define DIAG_BLOCKS_SILENCE (150U)          /* 3 s */
+#define DIAG_BLOCKS_DC      (50U)           /* 每种直流各 1 s */
+#define DIAG_BLOCKS_TONE    (400U)          /* 8 s = 8 次门控 */
+#define DIAG_GATE_BLOCKS    (25U)           /* 0.5 s */
 
-/* 直流模式：由外部（音频线程）设定，用来认出哪根引脚才是 MCU 的 I2S 数据输出。
- * 0 = 正常 440 Hz 方波；1 = 恒送 0x0000；2 = 恒送 0xFFFF(-1)。
- * 数据线上的比特跟着走，所以送全 0 时发送脚必然恒低、送全 1 时必然恒高；
- * 而由 codec 驱动的那根接收脚不会跟着我们变。 */
-static volatile uint32_t s_test_dc_mode;
-/* 测试音的门控计数，单位是块（每块 20 ms）。 */
-static uint32_t s_test_gate_blocks;
+#define DIAG_END_SILENCE (DIAG_BLOCKS_SILENCE)
+#define DIAG_END_DC_LOW  (DIAG_END_SILENCE + DIAG_BLOCKS_DC)
+#define DIAG_END_DC_HIGH (DIAG_END_DC_LOW + DIAG_BLOCKS_DC)
+#define DIAG_END_TONE    (DIAG_END_DC_HIGH + DIAG_BLOCKS_TONE)
 
-static void audio_fill_test_tone(int16_t * p_dst_mono)
+#if AUDIO_STARTUP_DIAG
+/* ISR 填掉了多少块自检数据；音频线程只读它来判断现在放到哪一段。 */
+static volatile uint32_t s_diag_blocks;
+static uint32_t s_diag_phase_q16;
+/* 线程把开场白打完之前不计时。开流之后还要做一次 ES8311 寄存器回读，
+ * 而那一步在时钟跑着的时候每一条都可能走到 100 ms 超时 + 总线恢复，
+ * 整体能拖好几秒。不拦的话，“静音 3 秒”这行打出来时那 3 秒已经放完了，
+ * 试听的人对不上号。拦着的这段时间送精确的静音。 */
+static volatile bool s_diag_started;
+#endif
+
+/* 返回 true 表示这一块已经被自检序列填掉了，调用方不要再去动播放环。 */
+static bool diag_fill_block(int16_t * p_dst_mono)
 {
-    uint32_t const mode = s_test_dc_mode;
-    if (0U != mode)
+#if !AUDIO_STARTUP_DIAG
+    FSP_PARAMETER_NOT_USED(p_dst_mono);
+    return false;
+#else
+    if (!s_diag_started)
     {
-        int16_t const dc = (1U == mode) ? (int16_t) 0x0000 : (int16_t) 0xFFFF;
+        memset(p_dst_mono, 0, AUDIO_MONO_BYTES_PER_BLOCK);
+        return true;
+    }
+
+    uint32_t const block = s_diag_blocks;
+    if (block >= DIAG_END_TONE)
+    {
+        return false;
+    }
+    s_diag_blocks = block + 1U;
+
+    if (block < DIAG_END_SILENCE)
+    {
+        memset(p_dst_mono, 0, AUDIO_MONO_BYTES_PER_BLOCK);
+        return true;
+    }
+
+    if (block < DIAG_END_DC_HIGH)
+    {
+        int16_t const dc = (block < DIAG_END_DC_LOW) ? (int16_t) 0x0000 : (int16_t) 0xFFFF;
         for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
         {
             p_dst_mono[i] = dc;
         }
-        return;
-    }
-    /* 门控：响 25 块（0.5 s）、静音 25 块（0.5 s），循环。
-     *
-     * 这是给耳朵用的判据。喇叭现在放出来是"沙沙的杂音"，需要区分两种情况：
-     *   · 噪声跟着 0.5 秒一断一续 -> 我们的数据确实进了 DAC，只是被解错了
-     *     （I2S 格式/对齐问题），因为静音那半秒 DAC 收到的是真正的 0；
-     *   · 噪声连续不变            -> 数据压根没到 DAC，噪声另有来源。
-     * 数字静音送的是 0x0000，格式对不对都会让 DAC 输出直流零，必然安静。 */
-    s_test_gate_blocks++;
-    if (0U != ((s_test_gate_blocks / 25U) & 1U))
-    {
-        for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
-        {
-            p_dst_mono[i] = 0;
-        }
-        return;
+        return true;
     }
 
+    /* 门控：响 25 块、静音 25 块。静音那半秒送的是精确的 0，好让耳朵有一个
+     * 「这半秒本来就该死寂」的判据。 */
+    if (0U != (((block - DIAG_END_DC_HIGH) / DIAG_GATE_BLOCKS) & 1U))
+    {
+        memset(p_dst_mono, 0, AUDIO_MONO_BYTES_PER_BLOCK);
+        return true;
+    }
     for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
     {
-        p_dst_mono[i]      = (0U == (s_test_phase_q16 & 0x8000U)) ? 8000 : -8000;
-        /* 实际 LRCK 是 15944 Hz（GPTCLK 300M/49 = 6.122M MCLK，再 /384），不是 16000。
-         * 差 0.35%，对听感无所谓，这里按实际值算相位增量。 */
-        s_test_phase_q16  += (440U * 65536U) / 15944U;
+        p_dst_mono[i] = (0U == (s_diag_phase_q16 & 0x8000U)) ? 8000 : -8000;
+        /* 实际 LRCK 是 15944 Hz（GPTCLK 300M/49 = 6.122M MCLK，再 /384），
+         * 不是 16000。差 0.35%，对听感无所谓，按实际值算相位增量。 */
+        s_diag_phase_q16 += (440U * 65536U) / 15944U;
+    }
+    return true;
+#endif
+}
+
+/* 环空、内置语音又被关掉时的兜底：每 5 秒一声“滴—嗒”。
+ *
+ * 为什么需要它：网络不通的时候，自检序列放完就再也没声音了，
+ * “安静”和“挂了”从耳朵上区分不开。两个音的短提示既不磨人，
+ * 又能持续证明放音链路、DTC 和中断都还在跑。 */
+#define CHIME_PERIOD_BLOCKS (250U)                                  /* 5 s */
+
+static uint32_t s_chime_block;
+static uint32_t s_chime_phase_q16;
+
+static void idle_chime_fill(int16_t * p_dst_mono)
+{
+    uint32_t const block = s_chime_block;
+    s_chime_block = (block + 1U) % CHIME_PERIOD_BLOCKS;
+
+    uint32_t freq = 0U;
+    if (block < 8U)
+    {
+        freq = 880U;                                                /* 160 ms */
+    }
+    else if (block < 16U)
+    {
+        freq = 660U;                                                /* 160 ms */
+    }
+    else
+    {
+        /* 剩下的 4.7 秒送精确的零。 */
+    }
+
+    if (0U == freq)
+    {
+        s_chime_phase_q16 = 0U;
+        memset(p_dst_mono, 0, AUDIO_MONO_BYTES_PER_BLOCK);
+        return;
+    }
+    for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+    {
+        p_dst_mono[i] = (0U == (s_chime_phase_q16 & 0x8000U)) ? 6000 : -6000;
+        s_chime_phase_q16 += (freq * 65536U) / 15944U;
     }
 }
-#endif
 
 /* 在 ISR 里取一块单声道数据；不够就补静音。 */
 static void spk_pop_block(int16_t * p_dst_mono)
 {
     uint32_t const want = AUDIO_MONO_BYTES_PER_BLOCK;
-#if AUDIO_TX_TEST_TONE
-    audio_fill_test_tone(p_dst_mono);
-    return;
-#endif
+    if (diag_fill_block(p_dst_mono))
+    {
+        return;
+    }
     if (spk_fill() < want)
     {
 #if AUDIO_CONGRATS_LOOP
@@ -223,7 +316,13 @@ static void spk_pop_block(int16_t * p_dst_mono)
          * 网络下来的 CMD_PLAY 优先：最近 2 秒收到过就让开，放静音等它。 */
         if ((tx_time_get() - s_last_net_play_tick) > (2U * TX_TIMER_TICKS_PER_SECOND))
         {
-            (void) congrats_decode(&s_congrats_state, p_dst_mono, AUDIO_FRAMES_PER_BLOCK);
+            if (0U != congrats_decode(&s_congrats_state, p_dst_mono, AUDIO_FRAMES_PER_BLOCK))
+            {
+                return;
+            }
+            /* 内置语音被 CONGRATS_PCM_ENABLE 关掉了（见 congrats_pcm.h 里那段
+             * 关于 160 KB 烧录上限的说明），退而放短提示音。 */
+            idle_chime_fill(p_dst_mono);
             return;
         }
         congrats_reset(&s_congrats_state);
@@ -281,57 +380,46 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
         return;
     }
 
-    /* TX_EMPTY 时数据还在发送 FIFO 里。只重装 TX，抢在欠载停掉 BCLK 之前。 */
+    /* SSI 自己停了。欠载 / 溢出之后 FSP 的错误中断会先把 TEN/REN 关掉再报
+     * IDLE，之后 write() 就一直失败 —— 重开的活儿交给音频线程（close/open
+     * 不能在中断里做）。 */
+    if (I2S_EVENT_IDLE == p_args->event)
+    {
+        s_last_tx_error = (uint32_t) FSP_ERR_UNDERFLOW;
+        s_tx_faults++;
+        s_streaming = false;
+        return;
+    }
+
+    /* TX_EMPTY 时 DTC 已经把整块搬完了（RAM 里那块可以立刻重填，剩下的在
+     * FIFO 里）。严格两块交替：**先把下一块装上 DTC，再去填刚发完的那块**。
+     *
+     * 这里刻意不依赖 RX：原来下一块 TX 是在 RX_FULL 里准备的，麦克风那一路
+     * 一停，喇叭就跟着饿死。放音和收音必须各走各的。 */
     if (I2S_EVENT_TX_EMPTY == p_args->event)
     {
-#if AUDIO_TX_TEST_TONE
-        /* 参考实现 tmp/es8311_startup_fix/audio_service.c 里 AUDIO_MELODY_ENABLE
-         * 那条分支的写法，一字不改地照搬：严格两块交替，**先把下一块 DTC 装好、
-         * 再去填刚发完的那块**，RX 完全不参与放音时序。
-         *
-         * 这是那份代码里唯一被真机验证过喇叭出声的路径；我原来抄的是它的 #else
-         * 分支（在 RX_FULL 里准备 TX），那条从来没验证过放音。 */
-        uint32_t const old_tx  = s_tx_active;
-        uint32_t const tone_tx = old_tx ^ 1U;
-        s_tx_active = tone_tx;
-        fsp_err_t const tone_err = g_audio_i2s.p_api->write(g_audio_i2s.p_ctrl,
-                                                            s_tx_audio[tone_tx],
-                                                            AUDIO_BYTES_PER_BLOCK);
-        g_es8311_diag[5] = (uint32_t) tone_err;
-        if (FSP_SUCCESS == tone_err)
-        {
-            audio_fill_test_tone(s_mono_scratch);
-            int16_t * const p_out = s_tx_audio[old_tx];
-            for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
-            {
-                p_out[2U * i]        = s_mono_scratch[i];
-                p_out[(2U * i) + 1U] = s_mono_scratch[i];
-            }
-        }
-        else
-        {
-            s_streaming = false;
-        }
-        return;
-#else
-        uint32_t next_tx = s_tx_active;
-        if (s_tx_prepared >= 0)
-        {
-            uint32_t const old_tx = s_tx_active;
-            next_tx = (uint32_t) s_tx_prepared;
-            s_tx_active = next_tx;
-            s_tx_prepared = -1;
-            s_tx_free = (int32_t) old_tx;
-        }
+        uint32_t const finished = s_tx_active;
+        uint32_t const next     = finished ^ 1U;
+        s_tx_active = next;
         fsp_err_t const err = g_audio_i2s.p_api->write(g_audio_i2s.p_ctrl,
-                                                       s_tx_audio[next_tx],
+                                                       s_tx_audio[next],
                                                        AUDIO_BYTES_PER_BLOCK);
         g_es8311_diag[5] = (uint32_t) err;
         if (FSP_SUCCESS != err)
         {
+            s_last_tx_error = (uint32_t) err;
+            s_tx_faults++;
             s_streaming = false;
+            return;
         }
-#endif
+
+        spk_pop_block(s_mono_scratch);
+        int16_t * const p_out = s_tx_audio[finished];
+        for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+        {
+            p_out[2U * i]        = s_mono_scratch[i];
+            p_out[(2U * i) + 1U] = s_mono_scratch[i];
+        }
     }
 
     /* RX_FULL 表示这一块收满了。先立刻重装 RX，再处理刚收完的那块。 */
@@ -345,6 +433,8 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
         g_es8311_diag[5] = (uint32_t) err;
         if (FSP_SUCCESS != err)
         {
+            s_last_tx_error = (uint32_t) err;
+            s_tx_faults++;
             s_streaming = false;
             return;
         }
@@ -381,21 +471,6 @@ void audio_i2s_callback(i2s_callback_args_t * p_args)
         else
         {
             s_mic_overflow++;
-        }
-
-        /* 顺手把下一块 TX 准备好：从播放环取单声道，复制进左右两个 slot。 */
-        int32_t const free_index = s_tx_free;
-        if (free_index >= 0)
-        {
-            s_tx_free = -1;
-            spk_pop_block(s_mono_scratch);
-            int16_t * const p_out = s_tx_audio[(uint32_t) free_index];
-            for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
-            {
-                p_out[2U * i]        = s_mono_scratch[i];
-                p_out[(2U * i) + 1U] = s_mono_scratch[i];
-            }
-            s_tx_prepared = free_index;
         }
 
         s_blocks++;
@@ -504,9 +579,259 @@ static fsp_err_t audio_bring_up(void)
     return FSP_SUCCESS;
 }
 
+/* I2S 五根线的实际电平采样。
+ *
+ * 为什么需要它：驱动层的计数全是干净的（TX_EMPTY 和 RX_FULL 一样多、
+ * IDLE=0、write 返回成功），但喇叭不出声、麦克风一直顶满量程。软件这一侧
+ * 已经和参考实现逐字段对完了，剩下唯一没验证过的假设就是「这几根线真的
+ * 接在这几个引脚上、而且真的在动」。
+ *
+ * R_IOPORT_PinRead 读的是 PIDR，引脚在外设模式下照样能读，所以采样不打断
+ * SSI。采样是软件定时的，会和 510 kHz 的 BCLK 混叠，所以只看"有没有翻转"，
+ * 不看占空比。 */
+static bsp_io_port_pin_t const s_probe_pins[5] =
+{
+    BSP_IO_PORT_04_PIN_03, BSP_IO_PORT_04_PIN_04,
+    BSP_IO_PORT_04_PIN_05, BSP_IO_PORT_04_PIN_06,
+    BSP_IO_PORT_07_PIN_13,
+};
+static char const * const s_probe_names[5] =
+{
+    "P403 BCK", "P404 WS", "P405 DI", "P406 DO", "P713 MCK",
+};
+
+static void audio_probe_i2s_pins(char const * p_label, uint32_t pin_count, uint32_t samples)
+{
+    APP_PRINT("  %s:", p_label);
+    for (uint32_t p = 0U; (p < pin_count) && (p < 5U); p++)
+    {
+        uint32_t highs = 0U;
+        for (uint32_t i = 0U; i < samples; i++)
+        {
+            bsp_io_level_t level = BSP_IO_LEVEL_LOW;
+            if (FSP_SUCCESS == R_IOPORT_PinRead(&g_ioport_ctrl, s_probe_pins[p], &level))
+            {
+                highs += (BSP_IO_LEVEL_HIGH == level) ? 1U : 0U;
+            }
+        }
+        APP_PRINT("  %s=%lu/%lu", s_probe_names[p], (unsigned long) highs,
+                  (unsigned long) samples);
+    }
+    APP_PRINT("\r\n");
+}
+
+/* SSIE 和四根 I2S 引脚的硅片实况。
+ *
+ * 为什么直接读寄存器而不是看代码：ES8311 那一侧的 I2C 回读在这块板上不可信
+ * （跑起来之后 16 个寄存器只有几个能读回来，而且读回来的多半是 0xFF/0x7F 这种
+ * 总线空闲值）。MCU 这一侧没有这个问题 —— SSICR/PFS 就在片内，读到什么就是
+ * 什么。DC 辨认那两行要是对不上，先看这里再怀疑别的。 */
+/* 把两块 TX 缓冲的头几个采样打出来。DC 那两秒里它们必须全是 0000
+ * 或者全是 FFFF—— 先把“送出去的到底是什么”钉死，再去读引脚才有意义。 */
+static void audio_dump_tx_buffers(void)
+{
+    APP_PRINT("    s_tx_audio[0]=%04x %04x %04x %04x  [1]=%04x %04x %04x %04x  active=%lu\r\n",
+              (unsigned) (uint16_t) s_tx_audio[0][0], (unsigned) (uint16_t) s_tx_audio[0][1],
+              (unsigned) (uint16_t) s_tx_audio[0][2], (unsigned) (uint16_t) s_tx_audio[0][3],
+              (unsigned) (uint16_t) s_tx_audio[1][0], (unsigned) (uint16_t) s_tx_audio[1][1],
+              (unsigned) (uint16_t) s_tx_audio[1][2], (unsigned) (uint16_t) s_tx_audio[1][3],
+              (unsigned long) s_tx_active);
+}
+
+static void audio_dump_ssi_registers(void)
+{
+    uint32_t const ssicr = R_SSI0->SSICR;
+
+    APP_PRINT("[SSIE 寄存器] SSICR=%08lx SSIFCR=%08lx SSISR=%08lx\r\n",
+              (unsigned long) ssicr,
+              (unsigned long) R_SSI0->SSIFCR,
+              (unsigned long) R_SSI0->SSISR);
+    APP_PRINT("  TEN=%u REN=%u MUEN=%u  CKDV=%u CKS=%u  SWL=%u DWL=%u FRM=%u\r\n",
+              (unsigned) ((ssicr >> 1U) & 1U), (unsigned) (ssicr & 1U),
+              (unsigned) ((ssicr >> 3U) & 1U), (unsigned) ((ssicr >> 4U) & 0xFU),
+              (unsigned) ((ssicr >> 30U) & 1U), (unsigned) ((ssicr >> 16U) & 7U),
+              (unsigned) ((ssicr >> 19U) & 7U), (unsigned) ((ssicr >> 22U) & 3U));
+    APP_PRINT("  DEL=%u PDTA=%u SDTA=%u SPDP=%u LRCKP=%u BCKP=%u MST=%u\r\n",
+              (unsigned) ((ssicr >> 8U) & 1U), (unsigned) ((ssicr >> 9U) & 1U),
+              (unsigned) ((ssicr >> 10U) & 1U), (unsigned) ((ssicr >> 11U) & 1U),
+              (unsigned) ((ssicr >> 12U) & 1U), (unsigned) ((ssicr >> 13U) & 1U),
+              (unsigned) ((ssicr >> 14U) & 1U));
+    APP_PRINT("  应为 TEN=1 REN=1 MUEN=0 CKDV=9(/12) CKS=1 SWL=1(16bit槽)"
+              " DWL=1(16bit数据) DEL=0 MST=1，其余 0\r\n");
+
+    APP_PRINT("[引脚 PFS] ");
+    for (uint32_t p = 0U; p < 5U; p++)
+    {
+        uint32_t const pin = (uint32_t) s_probe_pins[p];
+        uint32_t const pfs = R_PFS->PORT[pin >> 8U].PIN[pin & 0xFFU].PmnPFS;
+        APP_PRINT("%s=%08lx(PMR=%u PSEL=%02x) ", s_probe_names[p],
+                  (unsigned long) pfs, (unsigned) ((pfs >> 16U) & 1U),
+                  (unsigned) ((pfs >> 24U) & 0x1FU));
+    }
+    APP_PRINT("\r\n");
+}
+
+
+/* 开机跑一次「停 MCLK -> 重启 ADC/PGA -> 恢复 MCLK」。
+ *
+ * 这一段是给**麦克风**用的：LRCK 停着的时候 ADC 滤波器里攒下的状态要清掉。
+ * 但它会在放音已经起来之后把 codec 的 MCLK 断掉 20 多毫秒，对「先把喇叭弄
+ * 响」这个目标只有风险没有收益（codec 侧的 DOUT 本来就是死的）。所以默认
+ * 关掉；等放音确认没问题、要回头修麦克风的时候再打开。 */
+#ifndef AUDIO_MIC_ADC_RESTART
+ #define AUDIO_MIC_ADC_RESTART (0)
+#endif
+
+/* 四根 I2S 线的电气性质 —— 在 SSI 起来之前用 GPIO 量一次。
+ *
+ * 要回答的问题很具体：流跑起来之后 P405（MCU 的 I2S 数据输出）恒低，连送
+ * 全 0xFFFF 都是 0/40000。这个 0 到底是**我们自己驱出来的**，还是**外面有
+ * 东西把它按在地上**？
+ *
+ * 判读（每根线两次读数）：
+ *   · 上拉=1、开漏拉低=0  -> 这根线是无源的（对端是 codec 的输入脚，或者干脆
+ *                            没接）。那流跑起来时的 0 就是我们自己发的，
+ *                            问题在 MCU 这一侧。
+ *   · 上拉=0              -> 外面有东西强驱到地（codec 的输出脚接反了、
+ *                            或者线插到 GND 上了）。这是接线问题，改寄存器
+ *                            没有用。
+ *
+ * 全程只用「输入+上拉」和「开漏拉低」，不做推挽输出 —— 万一对端真是 codec
+ * 的输出脚，推挽就是两个驱动器对打。 */
+static void audio_probe_line_drive(void)
+{
+    uint32_t const od_low = IOPORT_CFG_NMOS_ENABLE |
+                            IOPORT_CFG_PORT_DIRECTION_OUTPUT |
+                            IOPORT_CFG_PORT_OUTPUT_LOW;
+
+    APP_PRINT("[I2S 线性质] 上拉 / 开漏拉低 各读一次（SSI 还没起）：\r\n");
+    for (uint32_t p = 0U; p < 5U; p++)
+    {
+        bsp_io_level_t pulled = BSP_IO_LEVEL_LOW;
+        bsp_io_level_t driven = BSP_IO_LEVEL_LOW;
+
+        (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_probe_pins[p],
+                               IOPORT_CFG_PORT_DIRECTION_INPUT | IOPORT_CFG_PULLUP_ENABLE);
+        R_BSP_SoftwareDelay(200U, BSP_DELAY_UNITS_MICROSECONDS);
+        (void) R_IOPORT_PinRead(&g_ioport_ctrl, s_probe_pins[p], &pulled);
+
+        (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_probe_pins[p], od_low);
+        R_BSP_SoftwareDelay(200U, BSP_DELAY_UNITS_MICROSECONDS);
+        (void) R_IOPORT_PinRead(&g_ioport_ctrl, s_probe_pins[p], &driven);
+
+        APP_PRINT("  %s: 上拉=%u 开漏拉低=%u  -> %s\r\n", s_probe_names[p],
+                  (unsigned) pulled, (unsigned) driven,
+                  (BSP_IO_LEVEL_HIGH == pulled) ? "无源（对端是输入脚或没接）"
+                                                : "被外部按在低电平");
+    }
+
+    /* 恢复外设复用。MCK 那根是 GPT，别的四根是 SSIE。 */
+    for (uint32_t p = 0U; p < 4U; p++)
+    {
+        (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_probe_pins[p],
+                               IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
+                               IOPORT_PERIPHERAL_SSI);
+    }
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_probe_pins[4],
+                           IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
+                           IOPORT_PERIPHERAL_GPT1);
+}
+
+/* 把 SSI 从头拉起来。
+ *
+ * reopen=true 时先 close 再 open：欠载/溢出之后 FSP 的错误中断已经把 TEN/REN
+ * 关掉、并且把 SSISR 整个清了，而重新置位 TEN 要求 SSISR.IIRQ 读成 1 —— 那个
+ * 标志正好在错误中断里被清掉了，所以单靠再调一次 write() 是起不来的。
+ * open() 会走一遍 SSIFCR.SSIRST，FIFO 和所有状态位一起干净。 */
+static fsp_err_t audio_stream_arm(bool reopen)
+{
+    if (reopen)
+    {
+        (void) g_audio_i2s.p_api->stop(g_audio_i2s.p_ctrl);
+        R_BSP_SoftwareDelay(2U, BSP_DELAY_UNITS_MILLISECONDS);
+        (void) g_audio_i2s.p_api->close(g_audio_i2s.p_ctrl);
+        fsp_err_t const open_err = g_audio_i2s.p_api->open(g_audio_i2s.p_ctrl, g_audio_i2s.p_cfg);
+        if (FSP_SUCCESS != open_err)
+        {
+            return open_err;
+        }
+        /* Philips I2S：LRCK 翻转到 MSB 之间空一个 BCLK。 */
+        R_SSI0->SSICR_b.DEL = 0U;
+    }
+
+    /* 两块都先填好：TX_EMPTY 一来就要把另一块直接装上 DTC，中间不能有空档。 */
+    for (uint32_t buffer = 0U; buffer < 2U; buffer++)
+    {
+        spk_pop_block(s_mono_scratch);
+        int16_t * const p_out = s_tx_audio[buffer];
+        for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
+        {
+            p_out[2U * i]        = s_mono_scratch[i];
+            p_out[(2U * i) + 1U] = s_mono_scratch[i];
+        }
+    }
+    s_tx_active = 0U;
+    s_rx_active = 0U;
+    s_streaming = true;
+
+    fsp_err_t const err = g_audio_i2s.p_api->writeRead(g_audio_i2s.p_ctrl,
+                                                       s_tx_audio[s_tx_active],
+                                                       s_rx_audio[s_rx_active],
+                                                       AUDIO_BYTES_PER_BLOCK);
+    g_es8311_diag[5] = (uint32_t) err;
+    if (FSP_SUCCESS != err)
+    {
+        s_streaming = false;
+    }
+    return err;
+}
+
+/* 流停了就重开一次。限速一秒一次：codec 要是真挂了，不至于刷屏。 */
+static void audio_restart_if_stopped(void)
+{
+    static uint32_t s_last_restart_tick;
+
+    if (s_streaming)
+    {
+        return;
+    }
+    uint32_t const now = tx_time_get();
+    if ((0U != s_restarts) && ((now - s_last_restart_tick) < TX_TIMER_TICKS_PER_SECOND))
+    {
+        return;
+    }
+    s_last_restart_tick = now;
+    s_restarts++;
+    fsp_err_t const err = audio_stream_arm(true);
+    APP_PRINT("AUDIO: 流停了（last=0x%x faults=%lu），重开 SSI -> 0x%x（第 %lu 次）\r\n",
+              (unsigned) s_last_tx_error, (unsigned long) s_tx_faults,
+              (unsigned) err, (unsigned long) s_restarts);
+}
+
+#if AUDIO_STARTUP_DIAG
+/* 等自检序列放到第 target_blocks 块。每块 20 ms，多给一倍余量当兜底，
+ * 顺手把「流停了」的自愈也带上，免得卡在这里等一个永远不来的计数。 */
+static void diag_wait_until(uint32_t target_blocks)
+{
+    uint32_t const budget_ticks = ((target_blocks * 40U * TX_TIMER_TICKS_PER_SECOND) / 1000U) +
+                                  TX_TIMER_TICKS_PER_SECOND;
+    uint32_t const deadline = tx_time_get() + budget_ticks;
+
+    while ((s_diag_blocks < target_blocks) && (((int32_t) (tx_time_get() - deadline)) < 0))
+    {
+        audio_restart_if_stopped();
+        tx_thread_sleep(1U);
+    }
+}
+#endif
+
 static void audio_thread_entry(ULONG input)
 {
     FSP_PARAMETER_NOT_USED(input);
+
+    /* 先量线，再动 codec 和 SSI。这一步必须在 SSI open 之前 —— SSI 一旦跑起来，
+     * 这四根脚就是外设在推挽驱动，拿内部上拉去量它们没有意义。 */
+    audio_probe_line_drive();
 
     fsp_err_t err = audio_bring_up();
     if (FSP_SUCCESS != err)
@@ -548,42 +873,17 @@ static void audio_thread_entry(ULONG input)
         }
     }
 
-    memset(s_tx_audio, 0, sizeof(s_tx_audio));
-    s_tx_active = 0U;
-    s_rx_active = 0U;
-    s_tx_free = 1;
-    s_tx_prepared = -1;
-    s_streaming = true;
-
-#if AUDIO_TX_TEST_TONE
-    /* 只发不收，照参考实现 AUDIO_MELODY_ENABLE 那条"喇叭验证"路径。
-     * 那份代码里只有这条被真机验证过能出声；全双工的 writeRead 那条没有。
-     * 先把第一块填成方波，否则头一块发出去的是 memset 的静音。 */
-    audio_fill_test_tone(s_mono_scratch);
-    for (uint32_t i = 0U; i < AUDIO_FRAMES_PER_BLOCK; i++)
-    {
-        s_tx_audio[0][2U * i]        = s_mono_scratch[i];
-        s_tx_audio[0][(2U * i) + 1U] = s_mono_scratch[i];
-        s_tx_audio[1][2U * i]        = s_mono_scratch[i];
-        s_tx_audio[1][(2U * i) + 1U] = s_mono_scratch[i];
-    }
-    err = g_audio_i2s.p_api->write(g_audio_i2s.p_ctrl,
-                                   s_tx_audio[s_tx_active],
-                                   AUDIO_BYTES_PER_BLOCK);
-#else
-    err = g_audio_i2s.p_api->writeRead(g_audio_i2s.p_ctrl,
-                                       s_tx_audio[s_tx_active],
-                                       s_rx_audio[s_rx_active],
-                                       AUDIO_BYTES_PER_BLOCK);
-#endif
-    g_es8311_diag[5] = (uint32_t) err;
+    err = audio_stream_arm(false);
     if (FSP_SUCCESS != err)
     {
-        s_streaming = false;
         APP_PRINT("AUDIO first writeRead failed: 0x%x\r\n", err);
     }
     else
     {
+        /* 常亮 = codec 配好了而且第一次收发已经起来。 */
+        (void) R_IOPORT_PinWrite(&g_ioport_ctrl, AUDIO_STATUS_LED, BSP_IO_LEVEL_HIGH);
+
+#if AUDIO_MIC_ADC_RESTART
         /* BCLK/LRCK 起来之后重启一次 ADC/PGA：LRCK 停着的时候滤波器里攒下的
          * 状态要清掉，否则麦克风一直是死的（实测就是这样：数据在流、
          * 每包 640 字节一个不少，但幅度恒为 ±1 的抖动）。
@@ -593,8 +893,9 @@ static void audio_thread_entry(ULONG input)
          * （实测 reg 0x0E 那条写返回 0x12 ABORTED，三次重试全挂）。
          *
          * 所以：把 MCLK 停 20 ms，趁 I2C 干净的窗口把 ADC 重启写完，再恢复。
-         * SSI 的 BCLK/LRCK 都是从 AUDIO_CLK 分频来的，停 MCLK 期间收发暂停，
-         * 恢复后 DTC 自己接着走 —— 开机时抖这么一下没有影响。 */
+         *
+         * 默认关掉 —— 见 AUDIO_MIC_ADC_RESTART 上面的说明：这一段只对麦克风
+         * 有用，却要在放音已经跑起来之后把 codec 的 MCLK 断掉二十几毫秒。 */
         R_BSP_SoftwareDelay(20U, BSP_DELAY_UNITS_MILLISECONDS);
 
         (void) g_audio_clock.p_api->stop(g_audio_clock.p_ctrl);
@@ -606,15 +907,11 @@ static void audio_thread_entry(ULONG input)
         R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MILLISECONDS);
         (void) g_audio_clock.p_api->start(g_audio_clock.p_ctrl);
 
-        if (FSP_SUCCESS == adc_err)
-        {
-            /* 常亮 = codec 配好了而且第一次收发已经起来。 */
-            (void) R_IOPORT_PinWrite(&g_ioport_ctrl, AUDIO_STATUS_LED, BSP_IO_LEVEL_HIGH);
-        }
-        else
+        if (FSP_SUCCESS != adc_err)
         {
             APP_PRINT("ES8311: ADC 重启失败 0x%x —— 麦克风可能没有信号\r\n", adc_err);
         }
+#endif
     }
 
     /* BCLK/LRCK 起来之后把 codec 的关键寄存器读回来。
@@ -648,72 +945,35 @@ static void audio_thread_entry(ULONG input)
     APP_PRINT("ES8311 ready: 16k/16bit/mono, 20ms blocks -> udp/%u\r\n",
               (unsigned) MR_PORT_AUDIO);
 
-    /* I2S 四根线的实际电平采样。
-     *
-     * 为什么需要它：驱动层的计数全是干净的（TX_EMPTY 和 RX_FULL 一样多、
-     * IDLE=0、write 返回成功），但喇叭不出声、麦克风一直顶满量程。软件这一侧
-     * 已经和验证过的参考实现逐字段对完了，剩下唯一没验证过的假设就是
-     * 「这四根线真的接在这四个引脚上、而且真的在动」。
-     *
-     * R_IOPORT_PinRead 读的是 PIDR，引脚在外设模式下照样能读，所以这个采样
-     * 不打断 SSI。判读：
-     *   · BCK/WS 是 MCU 主模式输出，必须两种电平都出现；恒定 = SSIE 没驱动出来
-     *   · DI 是 codec 的 SDOUT 进来，恒定 = codec 没在发（没收到时钟或线没接）
-     *   · DO 是 MCU 送出去的数据，恒定 = 我们没发出去
-     * 采样是软件定时的，会和 510 kHz 的 BCLK 混叠，所以只看"有没有翻转"，
-     * 不看占空比。 */
-    {
-        static bsp_io_port_pin_t const probe_pins[] = {
-            BSP_IO_PORT_04_PIN_03, BSP_IO_PORT_04_PIN_04,
-            BSP_IO_PORT_04_PIN_05, BSP_IO_PORT_04_PIN_06,
-            BSP_IO_PORT_07_PIN_13,
-        };
-        static char const * const probe_names[] = {
-            "P403 BCK", "P404 WS ", "P405 DI ", "P406 DO ", "P713 MCK",
-        };
-        APP_PRINT("[I2S 引脚] 每根采样 256 次：\r\n");
-        for (uint32_t p = 0U; p < (sizeof(probe_pins) / sizeof(probe_pins[0])); p++)
-        {
-            uint32_t highs = 0U;
-            for (uint32_t i = 0U; i < 256U; i++)
-            {
-                bsp_io_level_t level = BSP_IO_LEVEL_LOW;
-                if (FSP_SUCCESS == R_IOPORT_PinRead(&g_ioport_ctrl, probe_pins[p], &level))
-                {
-                    highs += (BSP_IO_LEVEL_HIGH == level) ? 1U : 0U;
-                }
-            }
-            APP_PRINT("  %s : 高 %3u/256  -> %s\r\n", probe_names[p], (unsigned) highs,
-                      ((0U == highs) || (256U == highs)) ? "恒定，没翻转" : "在翻转");
-        }
+    APP_PRINT("[I2S 引脚] 每根采样若干次（只看有没有翻转 —— 采样和 510 kHz 的\r\n");
+    APP_PRINT("           BCLK 会混叠，占空比没有意义）：\r\n");
+    audio_probe_i2s_pins("流跑起来之后", 5U, 4096U);
+    audio_dump_ssi_registers();
 
-#if AUDIO_TX_TEST_TONE
-        /* 直流辨认：送全 0 再送全 1，看哪根线跟着我们走。
-         * 跟着变的那根才是 MCU 的 I2S 数据输出（SSITXD0）。 */
-        APP_PRINT("[直流辨认] 送 0x0000 / 0xFFFF，看谁跟着变：\r\n");
-        for (uint32_t mode = 1U; mode <= 2U; mode++)
-        {
-            s_test_dc_mode = mode;
-            tx_thread_sleep(TX_TIMER_TICKS_PER_SECOND / 2U);   /* 等两块缓冲都换成直流 */
-            APP_PRINT("  送 %s :", (1U == mode) ? "0x0000" : "0xFFFF");
-            for (uint32_t p = 0U; p < 4U; p++)
-            {
-                uint32_t highs = 0U;
-                for (uint32_t i = 0U; i < 256U; i++)
-                {
-                    bsp_io_level_t level = BSP_IO_LEVEL_LOW;
-                    if (FSP_SUCCESS == R_IOPORT_PinRead(&g_ioport_ctrl, probe_pins[p], &level))
-                    {
-                        highs += (BSP_IO_LEVEL_HIGH == level) ? 1U : 0U;
-                    }
-                }
-                APP_PRINT("  %s=%3u", probe_names[p], (unsigned) highs);
-            }
-            APP_PRINT("\r\n");
-        }
-        s_test_dc_mode = 0U;
+#if AUDIO_STARTUP_DIAG
+    APP_PRINT("[自检播放] 开始，约 14 秒；判读方法见 audio_service.c 顶部的说明。\r\n");
+    APP_PRINT("  1) 静音 3 秒 —— 送精确的 0x0000。数字零不管 I2S 格式对不对，\r\n");
+    APP_PRINT("     DAC 收到的都是直流零，**必然安静**。这 3 秒里还有沙沙声，\r\n");
+    APP_PRINT("     就说明噪声不是我们送进去的数据产生的（最像 DSDIN 没接上）。\r\n");
+    s_diag_started = true;
+    diag_wait_until(DIAG_END_SILENCE);
+
+    APP_PRINT("  2) 直流辨认 2 秒（听不见，只看引脚跟不跟着我们走）：\r\n");
+    diag_wait_until(DIAG_END_SILENCE + (DIAG_BLOCKS_DC / 2U));
+    audio_probe_i2s_pins("送 0x0000", 4U, 40000U);
+    audio_dump_tx_buffers();
+    diag_wait_until(DIAG_END_DC_LOW + (DIAG_BLOCKS_DC / 2U));
+    audio_probe_i2s_pins("送 0xFFFF", 4U, 40000U);
+    audio_dump_tx_buffers();
+    APP_PRINT("     跟着变成 0/256 和 256/256 的那根才是 MCU 的 I2S 数据输出，\r\n");
+    APP_PRINT("     按接线应该是 P405 DI；P406 DO 由 codec 驱动，不该跟着变。\r\n");
+    diag_wait_until(DIAG_END_DC_HIGH);
+
+    APP_PRINT("  3) 门控方波 8 秒 —— 440 Hz，响 0.5 秒停 0.5 秒，一共 8 次。\r\n");
+    diag_wait_until(DIAG_END_TONE);
+    APP_PRINT("[自检播放] 结束（faults=%lu restarts=%lu），转入正常播放。\r\n",
+              (unsigned long) s_tx_faults, (unsigned long) s_restarts);
 #endif
-    }
 
     uint16_t seq = 0U;
     uint32_t report_tick = tx_time_get();
@@ -748,19 +1008,27 @@ static void audio_thread_entry(ULONG input)
         }
 
 
+        /* 流停了就自愈。信号量超时 40 ms，所以即使麦克风那一路一个包
+         * 也不来，这里照样每 40 ms 看一次。 */
+        audio_restart_if_stopped();
+
         uint32_t const now = tx_time_get();
         if ((now - report_tick) >= (5U * TX_TIMER_TICKS_PER_SECOND))
         {
             uint32_t const peak = s_max_peak;
             s_max_peak = 0U;
-            APP_PRINT("MR audio sent=%lu failed=%lu peak=%lu ovf=%lu under=%lu drop=%lu rx=%lu\r\n",
+            APP_PRINT("MR audio sent=%lu failed=%lu peak=%lu ovf=%lu under=%lu drop=%lu rx=%lu"
+                      " tx=%lu faults=%lu restarts=%lu\r\n",
                       (unsigned long) s_mic_sent,
                       (unsigned long) s_mic_send_failed,
                       (unsigned long) peak,
                       (unsigned long) s_mic_overflow,
                       (unsigned long) s_spk_underrun,
                       (unsigned long) s_spk_dropped,
-                      (unsigned long) s_i2s_event_counts[I2S_EVENT_RX_FULL]);
+                      (unsigned long) s_i2s_event_counts[I2S_EVENT_RX_FULL],
+                      (unsigned long) s_i2s_event_counts[I2S_EVENT_TX_EMPTY],
+                      (unsigned long) s_tx_faults,
+                      (unsigned long) s_restarts);
             g_es8311_diag[9] = peak;
             report_tick = now;
         }
