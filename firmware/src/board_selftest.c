@@ -1,17 +1,28 @@
-/* 上电自检：把"外接模块到底在不在总线上"这件事查清楚。
+/* 上电自检：把"外接模块到底在不在总线上、线通不通、模块有没有电"查清楚。
  *
- * 起因：第一次真机跑起来时，摄像头（板载 USB）好好的，但 DP83848 的 PHY ID
- * 读出 FFFF、ES8311 在 0x18 第一条写就 NAK —— 两个外接跳线模块同时不应答。
- * 光看"失败"没法区分三种情况：模块没电 / 线接错 / 地址不是我以为的那个。
+ * 起因：真机第一次跑起来，板载 USB 摄像头一切正常（99 fps），但两个外接模块
+ * 同时不应答 —— DP83848 的 PHY ID 读出 FFFF、ES8311 在 0x18 第一条寄存器写就
+ * 被 NAK。接线已确认无误、以前也跑通过，所以要用测量而不是猜来定位。
  *
- * 所以扫两条总线：
- *   · IIC2（P708/P709）扫 0x08..0x77 全部 7 位地址
- *   · MDIO（P414/P415，用位翻转，不经过 RMAC）扫 0..31 全部 PHY 地址
+ * 四组测试，从最根本的往上走：
  *
- * 结论怎么读：
- *   · 一个都扫不到  -> 模块没供电，或者 SDA/SCL（MDIO/MDC）根本没接上
- *   · 扫到了但不是预期地址 -> 改代码里的地址常量
- *   · 扫到预期地址 -> 总线没问题，去查后面的初始化时序
+ *  1. 驱动-回读（pin_drive_test）
+ *     把一个脚配成开漏输出拉低、读自己；再释放成不带内部上拉的输入、再读。
+ *     - 拉低时读到 1  -> 这根线被短到电源了，或者根本没到排针
+ *     - 释放后读到 1  -> 线上有**活着的**外部上拉
+ *     - 释放后读到 0  -> 没有上拉，**或者上拉挂的那条电源轨是死的**
+ *     最后一条是关键：WeAct ES8311 模块的 I2C 上拉 R9/R10 是 2 kΩ 接到 VDD33，
+ *     而 VDD33 是模块上 U4(ME6231A33) 从 VCC 降压产生的。模块没电时这两个电阻
+ *     反过来把总线**主动拉低** —— 所以"释放后读 0"直接指向模块供电。
+ *
+ *  2. 位翻转 I2C 扫描，正接 + SDA/SCL 对调
+ *     绕开 IIC2 外设本身。位翻转能扫到而硬件外设扫不到 -> 问题在外设配置；
+ *     对调方向能扫到 -> 两根线插反了。
+ *
+ *  3. 位翻转 MDIO 扫描，正接 + MDIO/MDC 对调（同上）
+ *
+ *  4. 时钟脚采样：P905（DP83848 给的 50 MHz 参考时钟）和 P713（GPT2 出的 MCLK）。
+ *     恒定不变就说明那一路时钟没起来。
  */
 #include "board_selftest.h"
 #include "audio_data.h"
@@ -23,197 +34,219 @@
 #define ES8311_ADDR_LOW  (0x18U)
 #define ES8311_ADDR_HIGH (0x19U)
 
-static bool s_i2c_done;
-static bool s_i2c_error;
+#define PIN_SDA   BSP_IO_PORT_07_PIN_08
+#define PIN_SCL   BSP_IO_PORT_07_PIN_09
+#define PIN_MCK   BSP_IO_PORT_07_PIN_13
+#define PIN_MDIO  BSP_IO_PORT_04_PIN_14
+#define PIN_MDC   BSP_IO_PORT_04_PIN_15
+#define PIN_REF50 BSP_IO_PORT_09_PIN_05
 
-/* 扫描期间临时接管 IIC2 的回调 —— es8311_codec.c 那个会写 g_es8311_diag，
- * 扫描时不想污染它。 */
-static void scan_i2c_callback(i2c_master_callback_args_t * p_args)
+#define CFG_OD_LOW  (IOPORT_CFG_NMOS_ENABLE | IOPORT_CFG_PORT_DIRECTION_OUTPUT | \
+                     IOPORT_CFG_PORT_OUTPUT_LOW)
+#define CFG_IN_FREE (IOPORT_CFG_PORT_DIRECTION_INPUT)   /* 不带内部上拉 */
+
+/* ------------------------------------------------------------ 1. 驱动-回读 */
+
+static void pin_drive_test(bsp_io_port_pin_t pin, char const * name)
 {
-    if (NULL == p_args)
-    {
-        return;
-    }
-    s_i2c_error = (I2C_MASTER_EVENT_ABORTED == p_args->event);
-    if (s_i2c_error || (I2C_MASTER_EVENT_TX_COMPLETE == p_args->event) ||
-        (I2C_MASTER_EVENT_RX_COMPLETE == p_args->event))
-    {
-        s_i2c_done = true;
-    }
-}
+    bsp_io_level_t low_level  = BSP_IO_LEVEL_HIGH;
+    bsp_io_level_t free_level = BSP_IO_LEVEL_LOW;
 
-static bool i2c_address_answers(uint8_t address)
-{
-    if (FSP_SUCCESS != g_es8311_i2c.p_api->slaveAddressSet(g_es8311_i2c.p_ctrl,
-                                                           address,
-                                                           I2C_MASTER_ADDR_MODE_7BIT))
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, pin, CFG_OD_LOW);
+    R_BSP_SoftwareDelay(200U, BSP_DELAY_UNITS_MICROSECONDS);
+    (void) R_IOPORT_PinRead(&g_ioport_ctrl, pin, &low_level);
+
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, pin, CFG_IN_FREE);
+    R_BSP_SoftwareDelay(200U, BSP_DELAY_UNITS_MICROSECONDS);
+    (void) R_IOPORT_PinRead(&g_ioport_ctrl, pin, &free_level);
+
+    char const * verdict;
+    if (BSP_IO_LEVEL_LOW != low_level)
     {
-        return false;
+        verdict = "!! 拉不低 -- 被短到电源，或者压根没到排针";
     }
-
-    /* 只写一个字节（寄存器地址 0x00）。设备在就 ACK，不在就 NAK。
-     * 这不会改变任何寄存器 —— 只发地址和一个寄存器指针，不发数据。 */
-    uint8_t probe = 0x00U;
-    s_i2c_done = false;
-    s_i2c_error = false;
-    if (FSP_SUCCESS != g_es8311_i2c.p_api->write(g_es8311_i2c.p_ctrl, &probe, 1U, false))
+    else if (BSP_IO_LEVEL_HIGH == free_level)
     {
-        return false;
-    }
-
-    uint32_t timeout_us = 20000U;
-    while ((!s_i2c_done) && (timeout_us > 0U))
-    {
-        R_BSP_SoftwareDelay(10U, BSP_DELAY_UNITS_MICROSECONDS);
-        timeout_us -= 10U;
-    }
-    if (!s_i2c_done)
-    {
-        (void) g_es8311_i2c.p_api->abort(g_es8311_i2c.p_ctrl);
-        return false;
-    }
-    return !s_i2c_error;
-}
-
-void board_selftest_i2c(void)
-{
-    APP_PRINT("[自检] IIC2 (P708 SDA / P709 SCL) 扫描 0x08..0x77 …\r\n");
-
-    /* 引脚先配成 IIC 外设 —— 和 es8311_codec_control_init() 做的一样。 */
-    fsp_err_t err = R_IOPORT_PinCfg(&g_ioport_ctrl, BSP_IO_PORT_07_PIN_09,
-                                    IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
-                                    IOPORT_PERIPHERAL_IIC);
-    if (FSP_SUCCESS == err)
-    {
-        err = R_IOPORT_PinCfg(&g_ioport_ctrl, BSP_IO_PORT_07_PIN_08,
-                              IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
-                              IOPORT_PERIPHERAL_IIC);
-    }
-    if (FSP_SUCCESS != err)
-    {
-        APP_PRINT("[自检] IIC2 引脚配置失败 0x%x\r\n", err);
-        return;
-    }
-
-    /* 用一份临时配置打开：回调换成扫描用的，别的照抄。 */
-    static i2c_master_cfg_t scan_cfg;
-    scan_cfg = g_es8311_i2c_cfg;
-    scan_cfg.p_callback = scan_i2c_callback;
-
-    err = g_es8311_i2c.p_api->open(g_es8311_i2c.p_ctrl, &scan_cfg);
-    if ((FSP_SUCCESS != err) && (FSP_ERR_ALREADY_OPEN != err))
-    {
-        APP_PRINT("[自检] IIC2 打开失败 0x%x（引脚复用没生效？）\r\n", err);
-        return;
-    }
-
-    uint32_t found = 0U;
-    for (uint8_t address = 0x08U; address <= 0x77U; address++)
-    {
-        if (i2c_address_answers(address))
-        {
-            found++;
-            char const * who = "";
-            if (ES8311_ADDR_LOW == address)
-            {
-                who = "  <- ES8311 (CE 低)";
-            }
-            else if (ES8311_ADDR_HIGH == address)
-            {
-                who = "  <- ES8311 (CE 高，要改 ES8311_I2C_ADDRESS)";
-            }
-            APP_PRINT("[自检]   0x%02x 有应答%s\r\n", address, who);
-        }
-    }
-
-    (void) g_es8311_i2c.p_api->close(g_es8311_i2c.p_ctrl);
-
-    if (0U == found)
-    {
-        APP_PRINT("[自检] IIC2 上一个器件都没有 —— 模块没供电（VCC5V + 3V3 两根都要接），"
-                  "或者 SDA/SCL 没接到 P708/P709，或者没共地\r\n");
+        verdict = "线通，外部上拉是活的（模块那侧有电）";
     }
     else
     {
-        APP_PRINT("[自检] IIC2 共发现 %lu 个器件\r\n", (unsigned long) found);
+        verdict = "线通，但释放后仍是低 -- 没上拉，或上拉挂的电源轨是死的";
     }
+
+    APP_PRINT("[自检]   %-11s 拉低读=%u 释放读=%u   %s\r\n",
+              name,
+              (unsigned) ((BSP_IO_LEVEL_HIGH == low_level) ? 1U : 0U),
+              (unsigned) ((BSP_IO_LEVEL_HIGH == free_level) ? 1U : 0U),
+              verdict);
 }
 
-void board_selftest_mdio(void)
+void board_selftest_pins(void)
 {
-    APP_PRINT("[自检] MDIO (P414/P415，位翻转) 扫描 PHY 地址 0..31 …\r\n");
-
-    uint32_t found = 0U;
-    for (uint8_t phy = 0U; phy < 32U; phy++)
-    {
-        uint32_t id1 = 0xFFFFU;
-        uint32_t id2 = 0xFFFFU;
-        FSP_CRITICAL_SECTION_DEFINE;
-        FSP_CRITICAL_SECTION_ENTER;
-        fsp_err_t e1 = dp83848_phy_gpio_read(phy, 2U, &id1);   /* PHYIDR1 */
-        fsp_err_t e2 = dp83848_phy_gpio_read(phy, 3U, &id2);   /* PHYIDR2 */
-        FSP_CRITICAL_SECTION_EXIT;
-
-        bool const valid = (FSP_SUCCESS == e1) && (FSP_SUCCESS == e2) &&
-                           (0xFFFFU != id1) && (0x0000U != id1);
-        if (valid)
-        {
-            found++;
-            /* DP83848 的 ID 是 2000:5C9x。 */
-            char const * who = ((0x2000U == id1) && (0x5C90U == (id2 & 0xFFF0U)))
-                               ? "  <- DP83848" : "";
-            APP_PRINT("[自检]   PHY %u: ID=%04x:%04x%s\r\n",
-                      (unsigned) phy, (unsigned) id1, (unsigned) id2, who);
-        }
-    }
-
-    if (0U == found)
-    {
-        APP_PRINT("[自检] MDIO 上一个 PHY 都没有 —— 模块没供电（VCC 3.3V），"
-                  "或者 MDIO/MDC 没接到 P414/P415，或者没共地\r\n");
-    }
-    else
-    {
-        APP_PRINT("[自检] MDIO 共发现 %lu 个 PHY\r\n", (unsigned long) found);
-    }
+    APP_PRINT("[自检] 驱动-回读（开漏拉低 -> 读自己；释放为无上拉输入 -> 再读）\r\n");
+    pin_drive_test(PIN_SDA,  "P708 SDA");
+    pin_drive_test(PIN_SCL,  "P709 SCL");
+    pin_drive_test(PIN_MDIO, "P414 MDIO");
+    pin_drive_test(PIN_MDC,  "P415 MDC");
+    APP_PRINT("[自检]   参考：ES8311 模块的 SDA/SCL 上拉是 2k 接 VDD33，"
+              "VDD33 由模块上 LDO 从 VCC 降压得到 -- 释放读 0 即指向 VCC 那一路没电\r\n");
 }
 
+/* ------------------------------------------------------- 2/3. 位翻转总线扫描 */
 
-/* ---------------------------------------------------------------------------
- * 引脚可配的 Clause-22 位翻转读，用来验证"MDIO/MDC 接反了"这个假设 ——
- * 不用动线，软件把两个脚的角色对调再扫一遍就知道。
- *
- * dp83848_phy.c 里那份把 P414(数据)/P415(时钟) 写死了，所以这里另写一份。
- * 只在自检里用，正常通路仍走原来那份。
- * ------------------------------------------------------------------------- */
-
-static bsp_io_port_pin_t s_mdio_pin;   /* 数据 */
-static bsp_io_port_pin_t s_mdc_pin;    /* 时钟 */
+static bsp_io_port_pin_t s_dat_pin;
+static bsp_io_port_pin_t s_clk_pin;
 
 static void bb_delay(void)
 {
-    /* 目标 MDC 约 1 MHz —— Clause-22 上限 2.5 MHz，慢一点更稳。 */
-    R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MICROSECONDS);
+    R_BSP_SoftwareDelay(2U, BSP_DELAY_UNITS_MICROSECONDS);
 }
+
+/* --- I2C --- */
+
+static void i2c_sda(bool high)
+{
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_dat_pin, high ? CFG_IN_FREE : CFG_OD_LOW);
+}
+
+static void i2c_scl(bool high)
+{
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_clk_pin, high ? CFG_IN_FREE : CFG_OD_LOW);
+}
+
+static bool i2c_sda_read(void)
+{
+    bsp_io_level_t level = BSP_IO_LEVEL_LOW;
+    (void) R_IOPORT_PinRead(&g_ioport_ctrl, s_dat_pin, &level);
+    return (BSP_IO_LEVEL_HIGH == level);
+}
+
+static void i2c_start(void)
+{
+    i2c_sda(true);  bb_delay();
+    i2c_scl(true);  bb_delay();
+    i2c_sda(false); bb_delay();
+    i2c_scl(false); bb_delay();
+}
+
+static void i2c_stop(void)
+{
+    i2c_sda(false); bb_delay();
+    i2c_scl(true);  bb_delay();
+    i2c_sda(true);  bb_delay();
+}
+
+/* 返回 true = 收到 ACK（从机把 SDA 拉低）。 */
+static bool i2c_write_byte(uint8_t value)
+{
+    for (uint32_t i = 0U; i < 8U; i++)
+    {
+        i2c_sda(0U != (value & 0x80U));
+        bb_delay();
+        i2c_scl(true);
+        bb_delay();
+        i2c_scl(false);
+        value = (uint8_t) (value << 1U);
+    }
+    /* 第 9 个时钟：主机释放 SDA，看从机拉不拉低 */
+    i2c_sda(true);
+    bb_delay();
+    i2c_scl(true);
+    bb_delay();
+    bool const ack = !i2c_sda_read();
+    i2c_scl(false);
+    bb_delay();
+    return ack;
+}
+
+static uint32_t i2c_scan_with(bsp_io_port_pin_t sda, bsp_io_port_pin_t scl,
+                              char const * label)
+{
+    s_dat_pin = sda;
+    s_clk_pin = scl;
+
+    /* 先放 9 个时钟把可能卡住的从机放出来 */
+    i2c_sda(true);
+    for (uint32_t i = 0U; i < 9U; i++)
+    {
+        i2c_scl(true);  bb_delay();
+        i2c_scl(false); bb_delay();
+    }
+    i2c_stop();
+
+    uint32_t found = 0U;
+    for (uint8_t addr = 0x08U; addr <= 0x77U; addr++)
+    {
+        i2c_start();
+        bool const ack = i2c_write_byte((uint8_t) (addr << 1U));   /* 写方向 */
+        i2c_stop();
+        if (ack)
+        {
+            found++;
+            char const * who = "";
+            if (ES8311_ADDR_LOW == addr)
+            {
+                who = "  <- ES8311 (CE 低)";
+            }
+            else if (ES8311_ADDR_HIGH == addr)
+            {
+                who = "  <- ES8311 (CE 高)";
+            }
+            APP_PRINT("[自检]   %s 0x%02x 有 ACK%s\r\n", label, addr, who);
+        }
+    }
+    return found;
+}
+
+void board_selftest_i2c_bitbang(void)
+{
+    APP_PRINT("[自检] 位翻转 I2C 扫描（绕开 IIC2 外设），正接 + SDA/SCL 对调\r\n");
+    uint32_t const normal  = i2c_scan_with(PIN_SDA, PIN_SCL, "正接");
+    uint32_t const swapped = i2c_scan_with(PIN_SCL, PIN_SDA, "对调");
+
+    if ((0U == normal) && (0U == swapped))
+    {
+        APP_PRINT("[自检]   两个方向都没有 ACK -- 排除了 SDA/SCL 插反，"
+                  "也排除了 IIC2 外设配置（位翻转没用到外设）\r\n");
+    }
+    else if (swapped > normal)
+    {
+        APP_PRINT("[自检]   !! SDA/SCL 接反了：模块 SDA 应接 P708、SCL 应接 P709\r\n");
+    }
+    else
+    {
+        APP_PRINT("[自检]   正接方向有器件 -- 说明 IIC2 外设那条路的配置有问题\r\n");
+    }
+
+    /* 还给 IIC2 外设 */
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, PIN_SCL,
+                           IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
+                           IOPORT_PERIPHERAL_IIC);
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, PIN_SDA,
+                           IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
+                           IOPORT_PERIPHERAL_IIC);
+}
+
+/* --- MDIO（Clause-22） --- */
 
 static void bb_write_bit(uint32_t bit)
 {
-    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_mdio_pin,
+    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_dat_pin,
                              (0U != bit) ? BSP_IO_LEVEL_HIGH : BSP_IO_LEVEL_LOW);
     bb_delay();
-    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_mdc_pin, BSP_IO_LEVEL_HIGH);
+    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_clk_pin, BSP_IO_LEVEL_HIGH);
     bb_delay();
-    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_mdc_pin, BSP_IO_LEVEL_LOW);
+    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_clk_pin, BSP_IO_LEVEL_LOW);
 }
 
 static uint32_t bb_read_bit(void)
 {
     bsp_io_level_t level = BSP_IO_LEVEL_LOW;
     bb_delay();
-    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_mdc_pin, BSP_IO_LEVEL_HIGH);
+    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_clk_pin, BSP_IO_LEVEL_HIGH);
     bb_delay();
-    (void) R_IOPORT_PinRead(&g_ioport_ctrl, s_mdio_pin, &level);
-    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_mdc_pin, BSP_IO_LEVEL_LOW);
+    (void) R_IOPORT_PinRead(&g_ioport_ctrl, s_dat_pin, &level);
+    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_clk_pin, BSP_IO_LEVEL_LOW);
     return (BSP_IO_LEVEL_HIGH == level) ? 1U : 0U;
 }
 
@@ -225,14 +258,14 @@ static void bb_write_bits(uint32_t value, uint32_t count)
     }
 }
 
-static uint16_t bb_read_reg(uint8_t phy_address, uint8_t reg, bool * p_ack)
+static uint16_t mdio_read_reg(uint8_t phy_address, uint8_t reg, bool * p_ack)
 {
     uint32_t const out_cfg = IOPORT_CFG_DRIVE_HIGH | IOPORT_CFG_PORT_DIRECTION_OUTPUT;
     uint32_t const in_cfg  = IOPORT_CFG_PORT_DIRECTION_INPUT | IOPORT_CFG_PULLUP_ENABLE;
 
-    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_mdc_pin, out_cfg);
-    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_mdc_pin, BSP_IO_LEVEL_LOW);
-    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_mdio_pin, out_cfg);
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_clk_pin, out_cfg);
+    (void) R_IOPORT_PinWrite(&g_ioport_ctrl, s_clk_pin, BSP_IO_LEVEL_LOW);
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_dat_pin, out_cfg);
 
     bb_write_bits(0xFFFFFFFFU, 32U);   /* preamble */
     bb_write_bits(0x01U, 2U);          /* ST = 01 */
@@ -240,7 +273,7 @@ static uint16_t bb_read_reg(uint8_t phy_address, uint8_t reg, bool * p_ack)
     bb_write_bits(phy_address, 5U);
     bb_write_bits(reg, 5U);
 
-    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_mdio_pin, in_cfg);
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, s_dat_pin, in_cfg);
     *p_ack = (0U == bb_read_bit());    /* TA：PHY 在就把这一位拉低 */
 
     uint16_t value = 0U;
@@ -255,8 +288,8 @@ static uint32_t mdio_scan_with(bsp_io_port_pin_t data_pin,
                                bsp_io_port_pin_t clock_pin,
                                char const *      label)
 {
-    s_mdio_pin = data_pin;
-    s_mdc_pin  = clock_pin;
+    s_dat_pin = data_pin;
+    s_clk_pin = clock_pin;
 
     uint32_t found = 0U;
     for (uint8_t phy = 0U; phy < 32U; phy++)
@@ -265,8 +298,8 @@ static uint32_t mdio_scan_with(bsp_io_port_pin_t data_pin,
         bool ack2 = false;
         FSP_CRITICAL_SECTION_DEFINE;
         FSP_CRITICAL_SECTION_ENTER;
-        uint16_t id1 = bb_read_reg(phy, 2U, &ack1);
-        uint16_t id2 = bb_read_reg(phy, 3U, &ack2);
+        uint16_t id1 = mdio_read_reg(phy, 2U, &ack1);
+        uint16_t id2 = mdio_read_reg(phy, 3U, &ack2);
         FSP_CRITICAL_SECTION_EXIT;
 
         if (ack1 && (0xFFFFU != id1) && (0x0000U != id1))
@@ -281,45 +314,66 @@ static uint32_t mdio_scan_with(bsp_io_port_pin_t data_pin,
     return found;
 }
 
-void board_selftest_mdio_swap(void)
+void board_selftest_mdio(void)
 {
-    APP_PRINT("[自检] MDIO 正/反接对比扫描（不用动线就能判断是不是接反了）…\r\n");
-
-    uint32_t const normal = mdio_scan_with(BSP_IO_PORT_04_PIN_14,
-                                           BSP_IO_PORT_04_PIN_15, "正接");
-    uint32_t const swapped = mdio_scan_with(BSP_IO_PORT_04_PIN_15,
-                                            BSP_IO_PORT_04_PIN_14, "反接");
+    APP_PRINT("[自检] 位翻转 MDIO 扫描，正接 + MDIO/MDC 对调\r\n");
+    uint32_t const normal  = mdio_scan_with(PIN_MDIO, PIN_MDC, "正接");
+    uint32_t const swapped = mdio_scan_with(PIN_MDC, PIN_MDIO, "对调");
 
     if ((0U == normal) && (0U == swapped))
     {
-        APP_PRINT("[自检] 正接(MDIO=P414/MDC=P415) 和 反接(MDIO=P415/MDC=P414) 都扫不到 PHY。\r\n"
-                  "[自检] 排除了接反这一种；模块本身有电（P905 上有 50 MHz 参考时钟），\r\n"
-                  "[自检] 所以嫌疑集中在：MDIO/MDC 两根线没插牢，或者 PHY 被 RESET 拉住。\r\n");
+        APP_PRINT("[自检]   两个方向、全部 32 个地址都没有 PHY 应答\r\n");
     }
     else if (swapped > normal)
     {
-        APP_PRINT("[自检] ！！MDIO 和 MDC 接反了：把模块的 MDIO 接到 P415、MDC 接到 P414，\r\n"
-                  "[自检]    或者对调板子上那两根线。\r\n");
-    }
-    else
-    {
-        APP_PRINT("[自检] 正接方向正确。\r\n");
+        APP_PRINT("[自检]   !! MDIO/MDC 接反了\r\n");
     }
 
-    /* 扫完把两个脚还给以太网外设，别影响后面 RMAC 接管。 */
-    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, BSP_IO_PORT_04_PIN_14,
+    /* 还给以太网外设 */
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, PIN_MDIO,
                            IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
                            IOPORT_PERIPHERAL_ETHER_RMII);
-    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, BSP_IO_PORT_04_PIN_15,
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl, PIN_MDC,
                            IOPORT_CFG_DRIVE_MID | IOPORT_CFG_PERIPHERAL_PIN |
                            IOPORT_PERIPHERAL_ETHER_RMII);
 }
 
+/* ------------------------------------------------------------- 4. 时钟采样 */
+
+static void clock_sample(bsp_io_port_pin_t pin, char const * name)
+{
+    uint32_t ones = 0U;
+    for (uint32_t i = 0U; i < 64U; i++)
+    {
+        bsp_io_level_t level = BSP_IO_LEVEL_LOW;
+        (void) R_IOPORT_PinRead(&g_ioport_ctrl, pin, &level);
+        if (BSP_IO_LEVEL_HIGH == level)
+        {
+            ones++;
+        }
+        R_BSP_SoftwareDelay(3U, BSP_DELAY_UNITS_MICROSECONDS);
+    }
+    APP_PRINT("[自检]   %-13s 64 次采样里 %lu 次高 -- %s\r\n",
+              name, (unsigned long) ones,
+              ((ones > 4U) && (ones < 60U)) ? "在翻转（时钟活着）"
+                                            : "恒定不变（这一路时钟没起来）");
+}
+
+void board_selftest_clocks(void)
+{
+    APP_PRINT("[自检] 时钟脚采样\r\n");
+    clock_sample(PIN_REF50, "P905 REF50CK");
+    clock_sample(PIN_MCK,   "P713 MCLK");
+}
+
+/* ------------------------------------------------------------------ 总入口 */
+
 void board_selftest_run(void)
 {
     APP_PRINT("\r\n===== 外接模块自检 =====\r\n");
+    board_selftest_pins();
+    board_selftest_i2c_bitbang();
     board_selftest_mdio();
-    board_selftest_mdio_swap();
-    board_selftest_i2c();
+    board_selftest_clocks();
     APP_PRINT("===== 自检结束 =====\r\n\r\n");
 }
