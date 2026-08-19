@@ -25,6 +25,9 @@ fsp_err_t audio_service_start(void);
  * 环满时丢最老的数据（宁可丢一小段也不要阻塞控制线程）。 */
 void audio_playback_push(void const * p_pcm, uint32_t bytes);
 
+/* 控制口收到 CMD_PLAY 时走这个：除了灌数据，还会打个时间戳让内置提示音让路。 */
+void audio_playback_push_from_network(void const * p_pcm, uint32_t bytes);
+
 /* CMD_STOP：清空播放环，喇叭立刻安静。 */
 void audio_playback_flush(void);
 

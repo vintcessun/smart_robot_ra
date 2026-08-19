@@ -5,9 +5,9 @@
 #include "common_utils.h"
 #include <string.h>
 
-#define RA8P1_IP_ADDRESS       IP_ADDRESS(192, 168, 1, 10)
-#define RA8P1_NETMASK          IP_ADDRESS(255, 255, 255, 0)
-#define PC_IP_ADDRESS_DEFAULT  IP_ADDRESS(192, 168, 1, 123)
+#define RA8P1_IP_ADDRESS       IP_ADDRESS(169, 254, 1, 10)   /* 临时：配合 PC 的 link-local 网段做端到端验证 */
+#define RA8P1_NETMASK          IP_ADDRESS(255, 255, 0, 0)
+#define PC_IP_ADDRESS_DEFAULT  IP_ADDRESS(169, 254, 113, 49)
 
 #define NETWORK_PACKET_SIZE    (1536U)
 /* 三条通道共用这一个池：视频每帧十几个分片、音频每秒 50 包、控制口零星。
@@ -172,7 +172,15 @@ UINT mr_transport_init(void)
          * register is non-fatal and a second restart delays the actual link. */
     }
 
-    APP_PRINT("MR v1 up: 192.168.1.10/24 -> video:%u audio:%u ctrl:%u\r\n",
+    /* 打印真实取值。这行以前把 "192.168.1.10/24" 写死在字符串里，而
+     * RA8P1_IP_ADDRESS 早已改成 link-local 段 —— 日志和代码不符，会把人
+     * 带到完全错误的方向上去查（实测就浪费了一轮排查）。 */
+    APP_PRINT("MR v1 up: %u.%u.%u.%u/%u -> PC %u.%u.%u.%u  video:%u audio:%u ctrl:%u\r\n",
+              (unsigned) ((RA8P1_IP_ADDRESS >> 24) & 0xFF), (unsigned) ((RA8P1_IP_ADDRESS >> 16) & 0xFF),
+              (unsigned) ((RA8P1_IP_ADDRESS >> 8) & 0xFF), (unsigned) (RA8P1_IP_ADDRESS & 0xFF),
+              (unsigned) __builtin_popcount(RA8P1_NETMASK),
+              (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 24) & 0xFF), (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 16) & 0xFF),
+              (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 8) & 0xFF), (unsigned) (PC_IP_ADDRESS_DEFAULT & 0xFF),
               (unsigned) MR_PORT_VIDEO, (unsigned) MR_PORT_AUDIO, (unsigned) MR_PORT_CTRL);
     return NX_SUCCESS;
 }
@@ -234,7 +242,9 @@ UINT mr_ctrl_receive(NX_PACKET ** pp_packet, ULONG wait_option)
     if (NX_SUCCESS == status)
     {
         ULONG source_ip = 0U;
-        ULONG source_port = 0U;
+        /* nx_udp_source_extract() 的第三个形参是 UINT*，不是 ULONG* —— 在 32 位
+         * ARM 上两者宽度相同所以能跑，但类型不符是实打实的警告，按原型来。 */
+        UINT  source_port = 0U;
         if (NX_SUCCESS == nx_udp_source_extract(*pp_packet, &source_ip, &source_port))
         {
             /* 学习上位机地址：默认值只在第一次收到包之前有效。 */
@@ -242,6 +252,36 @@ UINT mr_ctrl_receive(NX_PACKET ** pp_packet, ULONG wait_option)
         }
     }
     return status;
+}
+
+void mr_transport_dump_stats(void)
+{
+    /* NetX 自己的计数器：能区分"应用以为发出去了"和"协议栈/驱动其实丢了"。 */
+    ULONG sent = 0U, bytes_sent = 0U, rcvd = 0U, bytes_rcvd = 0U;
+    ULONG invalid = 0U, rx_dropped = 0U, checksum_err = 0U;
+    (void) nx_udp_socket_info_get(&g_mr_socket[MR_CHANNEL_VIDEO], &sent, &bytes_sent,
+                                  &rcvd, &bytes_rcvd, &invalid, &rx_dropped, &checksum_err);
+    ULONG a_sent = 0U, a_bytes = 0U;
+    (void) nx_udp_socket_info_get(&g_mr_socket[MR_CHANNEL_AUDIO], &a_sent, &a_bytes,
+                                  NX_NULL, NX_NULL, NX_NULL, NX_NULL, NX_NULL);
+
+    ULONG ip_tx = 0U, ip_tx_bytes = 0U, ip_rx = 0U, ip_rx_bytes = 0U;
+    ULONG ip_invalid = 0U, ip_rx_drop = 0U, ip_rx_csum = 0U, ip_tx_drop = 0U;
+    ULONG ip_frag_tx = 0U, ip_frag_rx = 0U;
+    (void) nx_ip_info_get(&g_mr_ip, &ip_tx, &ip_tx_bytes, &ip_rx, &ip_rx_bytes,
+                          &ip_invalid, &ip_rx_drop, &ip_rx_csum, &ip_tx_drop,
+                          &ip_frag_tx, &ip_frag_rx);
+
+    ULONG pool_total = 0U, pool_free = 0U, pool_empty = 0U, pool_susp = 0U, pool_bad = 0U;
+    (void) nx_packet_pool_info_get(&g_mr_packet_pool, &pool_total, &pool_free,
+                                   &pool_empty, &pool_susp, &pool_bad);
+
+    APP_PRINT("NETX  video_tx=%lu(%luB) audio_tx=%lu | ip_tx=%lu tx_drop=%lu frag_tx=%lu | pool %lu/%lu empty=%lu\r\n",
+              (unsigned long) sent, (unsigned long) bytes_sent,
+              (unsigned long) a_sent,
+              (unsigned long) ip_tx, (unsigned long) ip_tx_drop, (unsigned long) ip_frag_tx,
+              (unsigned long) pool_free, (unsigned long) pool_total,
+              (unsigned long) pool_empty);
 }
 
 UINT mr_ctrl_set_receive_notify(VOID (* notify)(NX_UDP_SOCKET *))

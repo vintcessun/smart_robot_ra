@@ -3,6 +3,11 @@
 #include "mr_transport.h"
 #include "mjpeg_usb_bridge.h"
 #include "common_utils.h"
+
+/* 视频分片长度，取协议上限。曾经降到 1024 做过对照实验（当时怀疑是 MTU 问题），
+ * 结论是分片大小和那次故障无关 —— 真正的原因是 JDBG 那个 USB 口带不动摄像头，
+ * 整块板掉电。所以这里恢复成 1400，包少一些、开销小一些。 */
+#define VIDEO_FRAGMENT_BYTES (MR_MAX_PAYLOAD)
 #include "tx_api.h"
 
 /* 上位机默认让板子每 5 帧发 1 帧（camera_mr.py 每 30 秒重发一次 CMD_VIDEO_DIVIDER，
@@ -52,7 +57,7 @@ void mr_video_sender_run(void)
         frame_counter++;
         bool const skip = (!s_enabled) || (0U != (frame_counter % s_divider));
 
-        uint32_t const total_frags = (frame_size + MR_MAX_PAYLOAD - 1U) / MR_MAX_PAYLOAD;
+        uint32_t const total_frags = (frame_size + VIDEO_FRAGMENT_BYTES - 1U) / VIDEO_FRAGMENT_BYTES;
         if (!skip && ((0U == total_frags) || (total_frags > 255U)))
         {
             /* frags 是 u8。320x240 的 MJPEG 实测 8~25 KB（6~18 片），触发不了；
@@ -67,9 +72,9 @@ void mr_video_sender_run(void)
         {
             for (uint32_t frag = 0U; frag < total_frags; frag++)
             {
-                uint32_t const offset = frag * MR_MAX_PAYLOAD;
+                uint32_t const offset = frag * VIDEO_FRAGMENT_BYTES;
                 uint32_t const remaining = frame_size - offset;
-                uint32_t const chunk = (remaining > MR_MAX_PAYLOAD) ? MR_MAX_PAYLOAD : remaining;
+                uint32_t const chunk = (remaining > VIDEO_FRAGMENT_BYTES) ? VIDEO_FRAGMENT_BYTES : remaining;
                 if (!mr_send(MR_CHANNEL_VIDEO, MR_KIND_VIDEO, seq,
                              (uint8_t) frag, (uint8_t) total_frags,
                              timestamp_ms, &frame[offset], chunk))
@@ -108,6 +113,7 @@ void mr_video_sender_run(void)
                       (unsigned long) oversize_frames,
                       (unsigned long) mjpeg_bridge_transport_drops(),
                       (unsigned) s_divider);
+            mr_transport_dump_stats();
             report_tick = report_now;
         }
     }

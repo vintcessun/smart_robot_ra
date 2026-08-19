@@ -229,7 +229,10 @@ fsp_err_t es8311_codec_init_16k_i2s(void)
     /* Use 0 dB DAC volume for the high-SNR speaker diagnostic.  The example's
      * 60 percent value (0x99) is about -19 dB and can be buried by board noise. */
     /* Keep internal sidetone quiet enough to avoid immediate feedback. */
-    FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x32, 0x60), FSP_ERR_ABORTED);
+    /* DAC 音量。原值 0x60 是给高信噪比喇叭诊断用的，但这块 WeAct 模块上
+     * 喇叭和麦克风挨着，实测放提示音时麦克风直接采到饱和（峰值 32768）。
+     * 降到 0x38 仍然清楚，但不会啸叫。上位机可用 CMD_VOLUME 随时改。 */
+    FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x32, 0x38), FSP_ERR_ABORTED);
     FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x17, 0xC8), FSP_ERR_ABORTED);
     FSP_ERROR_RETURN(FSP_SUCCESS == write_reg(0x14, 0x1A), FSP_ERR_ABORTED);
     /* Maximum analogue ADC scale for an unambiguous microphone-presence test.

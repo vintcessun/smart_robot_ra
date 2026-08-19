@@ -52,7 +52,19 @@ void user_thread_entry(void)
 #else
     /* CPKHMI-RA8P1 V1.0: P407 drives the external JUSB 5 V VBUS switch.
      * The generic EK pin configuration does not enable this board-specific
-     * supply, so assert it before the USBX Host thread starts enumerating. */
+     * supply, so assert it before the USBX Host thread starts enumerating.
+     *
+     * 先拉低 300 ms 再拉高，给摄像头做一次真正的上电时序。暖复位（调试器的
+     * reset、重新烧录）不会断 JUSB 的 5V，摄像头还保持着上一次的枚举状态，
+     * USBX 再枚举就时成时不成 —— 实测反复复位之后
+     * "USB Camera Device is Connect" 经常不出现，视频就停在 0 fps。 */
+    (void) R_IOPORT_PinCfg(&g_ioport_ctrl,
+                           BSP_IO_PORT_04_PIN_07,
+                           IOPORT_CFG_DRIVE_HIGH |
+                           IOPORT_CFG_PORT_DIRECTION_OUTPUT |
+                           IOPORT_CFG_PORT_OUTPUT_LOW);
+    tx_thread_sleep(300U);
+
     status = R_IOPORT_PinCfg(&g_ioport_ctrl,
                              BSP_IO_PORT_04_PIN_07,
                              IOPORT_CFG_DRIVE_HIGH |
@@ -63,7 +75,8 @@ void user_thread_entry(void)
         APP_PRINT("CPKHMI JUSB VBUS enable failed: 0x%x\r\n", status);
         __BKPT(0);
     }
-    APP_PRINT("[VBUS] P407 high; USBHS camera power enabled\r\n");
+    tx_thread_sleep(100U);
+    APP_PRINT("[VBUS] P407 低 300ms -> 高；USBHS 摄像头已重新上电\r\n");
 
     status =  tx_thread_info_get(&ra_usbx_host_uvc_camera, TX_NULL, &tx_state, TX_NULL, TX_NULL, TX_NULL, TX_NULL, TX_NULL, TX_NULL);
     if (TX_SUCCESS != status)
@@ -112,11 +125,15 @@ void user_thread_entry(void)
 
     /* 音频自带一个线程，内部按 MCLK -> codec -> SSI 的顺序初始化。
      * 它失败不该拖垮视频，所以只记一行日志继续走。 */
+#if 0   /* 对照实验：暂时不启动音频，看视频是否恢复 */
+    APP_PRINT("[对照实验] 音频未启动\r\n");
+#else
     err = audio_service_start();
     if (FSP_SUCCESS != err)
     {
         APP_PRINT("Audio service start failed: 0x%x\r\n", err);
     }
+#endif
 
     /* 触摸屏：屏幕可能压根没接，所以它自己会重试、失败也不影响别人。
      * 放在最后启动，让网络和音频先占住 CPU。 */

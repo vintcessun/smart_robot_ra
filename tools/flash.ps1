@@ -64,10 +64,32 @@ exit
 "@ | Set-Content -Encoding ASCII $script
 }
 
-& $jlink -CommanderScript $script -ExitOnError 1 -NoGui 1
+# 注意这里**不能**加 -ExitOnError 1。
+#
+# connect 会把 CPU 停住（halt）。加了 -ExitOnError 之后，只要中间任何一步报错
+# （最常见的是"内容和 flash 里已有的一样，跳过写入"也被算成 error），J-Link 就
+# 立刻 exit，后面的 r/g 根本不执行 —— 板子被留在 halt 状态，看上去就是"整块板
+# 死了、一个包都不发"。为这个假象白查过一轮，别再加回去。
+& $jlink -CommanderScript $script -NoGui 1
 $code = $LASTEXITCODE
+
+if (-not $Probe) {
+    # 无论上面结果如何，都单独再跑一次 reset+go，确保 CPU 一定是在跑的。
+    $resume = Join-Path $env:TEMP "ra8p1_resume.jlink"
+    @"
+device R7KA8P1KF_CPU0
+si SWD
+speed $SpeedKHz
+connect
+r
+g
+exit
+"@ | Set-Content -Encoding ASCII $resume
+    & $jlink -CommanderScript $resume -NoGui 1 | Out-Null
+}
+
 if ($code -ne 0) {
-    Write-Host "J-Link 退出码 $code" -ForegroundColor Red
+    Write-Host "J-Link 退出码 $code（已额外发过 reset+go，板子应该在跑）" -ForegroundColor Yellow
     Write-Host "常见原因：板子没插 JDBG 口 / 被 e2 studio 的调试会话占着 / 芯片被 DLM 锁了" -ForegroundColor Yellow
 } else {
     Write-Host "完成" -ForegroundColor Green

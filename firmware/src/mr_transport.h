@@ -41,6 +41,10 @@ UINT mr_ctrl_receive(NX_PACKET ** pp_packet, ULONG wait_option);
 /* 给控制口挂接收通知回调（回调跑在 NetX IP 线程上，只该做投递）。 */
 UINT mr_ctrl_set_receive_notify(VOID (* notify)(NX_UDP_SOCKET *));
 
+/* 把 NetX 的 socket / IP / 包池计数器打到 RTT，用来区分
+ * "应用以为发出去了" 和 "协议栈或驱动其实丢了"。 */
+void mr_transport_dump_stats(void);
+
 /* 板子开机到现在的毫秒数，用作 MR 包头的 ts_ms 和 PONG 的载荷。 */
 uint32_t mr_uptime_ms(void);
 

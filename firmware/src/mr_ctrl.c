@@ -60,7 +60,7 @@ static void dispatch(uint8_t const * p_payload, uint32_t len)
             break;
 
         case MR_CMD_PLAY:
-            audio_playback_push(args, arg_len);
+            audio_playback_push_from_network(args, arg_len);
             break;
 
         case MR_CMD_STOP:

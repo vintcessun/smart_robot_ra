@@ -1,5 +1,6 @@
 #include "audio_service.h"
 #include "es8311_codec.h"
+#include "congrats_pcm.h"
 #include "board_selftest.h"
 #include "mr_protocol.h"
 #include "mr_transport.h"
@@ -26,6 +27,12 @@
 /* 超过这个水位就丢新到的数据：环满说明已经落后了，再灌只会把延迟越堆越大。 */
 #define SPK_RING_HIGH_WATER     ((SPK_RING_BYTES * 3U) / 4U)
 
+/* 板子自己循环播放内置的提示音（16k/16bit/mono，见 congrats_pcm.c）。
+ * 上位机一旦下发 CMD_PLAY，这个会自动让开 2 秒，免得两路音频叠在一起。 */
+#ifndef AUDIO_CONGRATS_LOOP
+ #define AUDIO_CONGRATS_LOOP (1)
+#endif
+
 #define AUDIO_STATUS_LED        BSP_IO_PORT_01_PIN_10
 
 static TX_THREAD s_audio_thread;
@@ -46,6 +53,9 @@ static int16_t s_tx_audio[2][AUDIO_SAMPLES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
  * 只有音频 ISR 一个使用者，而且 SSI 的 TXI/RXI/INT 三个中断同优先级（IPL 4）
  * 不会互相抢占，所以不需要保护。 */
 static int16_t  s_mono_scratch[AUDIO_FRAMES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
+
+/* 提示音的解码状态。只有 SSIE 的 ISR 用它，不需要保护。 */
+static congrats_state_t s_congrats_state;
 
 static int16_t  s_mic_ring[MIC_RING_BLOCKS][AUDIO_FRAMES_PER_BLOCK] BSP_ALIGN_VARIABLE(4);
 static volatile uint32_t s_mic_head;   /* ISR 写 */
@@ -68,6 +78,8 @@ static volatile uint32_t s_max_peak;
 static volatile uint32_t s_mic_overflow;
 static volatile uint32_t s_spk_underrun;
 static volatile uint32_t s_spk_dropped;
+/* 最近一次收到网络 CMD_PLAY 的 tick，内置提示音靠它让路。 */
+static volatile uint32_t s_last_net_play_tick;
 static uint32_t s_mic_sent;
 static uint32_t s_mic_send_failed;
 static volatile uint32_t s_i2s_event_counts[4];
@@ -79,6 +91,12 @@ static uint32_t spk_fill(void)
     uint32_t const head = s_spk_head;
     uint32_t const tail = s_spk_tail;
     return (head >= tail) ? (head - tail) : (SPK_RING_BYTES - tail + head);
+}
+
+void audio_playback_push_from_network(void const * p_pcm, uint32_t bytes)
+{
+    s_last_net_play_tick = (uint32_t) tx_time_get();
+    audio_playback_push(p_pcm, bytes);
 }
 
 void audio_playback_push(void const * p_pcm, uint32_t bytes)
@@ -124,6 +142,27 @@ static void spk_pop_block(int16_t * p_dst_mono)
     uint32_t const want = AUDIO_MONO_BYTES_PER_BLOCK;
     if (spk_fill() < want)
     {
+#if AUDIO_CONGRATS_LOOP
+        /* 环空了就地解一块内置提示音。
+         *
+         * **为什么放在消费端（ISR）而不是音频线程里补环**：早先的版本在音频线程
+         * （优先级 6）里往环里灌，实测把以太网的视频发送整条打死 —— 视频线程
+         * 优先级 18，抢不过；而 FSP 的 NetX 以太网驱动用一个信号量限 TX 深度，
+         * 取不到就等 1 秒再丢包，**并且不把错误返回给上层**
+         * （rm_netxduo_ether.c 里 NX_TX_QUEUE_DEPTH 那段），所以应用层看到的
+         * failed 一直是 0，实际一个包都没出去。
+         *
+         * 放在这里就没有这个问题：解一块 320 采样的 ADPCM 只要几微秒，而且
+         * 本来就是在需要数据的那一刻做，既不抢线程也不会积压。
+         *
+         * 网络下来的 CMD_PLAY 优先：最近 2 秒收到过就让开，放静音等它。 */
+        if ((tx_time_get() - s_last_net_play_tick) > (2U * TX_TIMER_TICKS_PER_SECOND))
+        {
+            (void) congrats_decode(&s_congrats_state, p_dst_mono, AUDIO_FRAMES_PER_BLOCK);
+            return;
+        }
+        congrats_reset(&s_congrats_state);
+#endif
         memset(p_dst_mono, 0, want);
         s_spk_underrun++;
         return;
@@ -407,14 +446,35 @@ static void audio_thread_entry(ULONG input)
     else
     {
         /* BCLK/LRCK 起来之后重启一次 ADC/PGA：LRCK 停着的时候滤波器里攒下的
-         * 状态要清掉，否则麦克风一直是死的。 */
+         * 状态要清掉，否则麦克风一直是死的（实测就是这样：数据在流、
+         * 每包 640 字节一个不少，但幅度恒为 ±1 的抖动）。
+         *
+         * 麻烦在于这几条写必须在 LRCK 已经跑起来之后做，而那时 MCLK 也在跑 ——
+         * 这块板上 MCK 和 SCL 是并排的杜邦线，6.12 MHz 一开 I2C 就 NAK
+         * （实测 reg 0x0E 那条写返回 0x12 ABORTED，三次重试全挂）。
+         *
+         * 所以：把 MCLK 停 20 ms，趁 I2C 干净的窗口把 ADC 重启写完，再恢复。
+         * SSI 的 BCLK/LRCK 都是从 AUDIO_CLK 分频来的，停 MCLK 期间收发暂停，
+         * 恢复后 DTC 自己接着走 —— 开机时抖这么一下没有影响。 */
         R_BSP_SoftwareDelay(20U, BSP_DELAY_UNITS_MILLISECONDS);
+
+        (void) g_audio_clock.p_api->stop(g_audio_clock.p_ctrl);
+        R_BSP_SoftwareDelay(2U, BSP_DELAY_UNITS_MILLISECONDS);
+
         fsp_err_t const adc_err = es8311_codec_adc_restart_after_clocks();
         g_es8311_diag[4] = (uint32_t) adc_err;
+
+        R_BSP_SoftwareDelay(1U, BSP_DELAY_UNITS_MILLISECONDS);
+        (void) g_audio_clock.p_api->start(g_audio_clock.p_ctrl);
+
         if (FSP_SUCCESS == adc_err)
         {
             /* 常亮 = codec 配好了而且第一次收发已经起来。 */
             (void) R_IOPORT_PinWrite(&g_ioport_ctrl, AUDIO_STATUS_LED, BSP_IO_LEVEL_HIGH);
+        }
+        else
+        {
+            APP_PRINT("ES8311: ADC 重启失败 0x%x —— 麦克风可能没有信号\r\n", adc_err);
         }
     }
 
@@ -452,6 +512,7 @@ static void audio_thread_entry(ULONG input)
                 s_mic_tail = (tail + 1U) % MIC_RING_BLOCKS;
             }
         }
+
 
         uint32_t const now = tx_time_get();
         if ((now - report_tick) >= (5U * TX_TIMER_TICKS_PER_SECOND))
