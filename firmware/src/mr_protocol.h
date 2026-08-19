@@ -53,6 +53,16 @@
 #define MR_CMD_SERVO_READ     (0x0DU)  /* 个数(1) + N*id(1) */
 #define MR_CMD_SERVO_STATE    (0x8DU)  /* 板->PC：个数(1) + N*(id(1)+位置(2 LE)) */
 #define MR_CMD_PONG           (0x84U)  /* 板->PC：4 字节 uptime_ms（LE） */
+
+/* 板->PC 的诊断上报：刚发完的那一帧的 CRC32。
+ *
+ * 载荷 = u16 seq（LE）+ u32 crc32（LE）+ u32 frame_bytes（LE），共 10 字节。
+ * CRC 是对**板子实际送进分片器的那段字节**算的。上位机把分片拼好之后自己再算一遍：
+ *   两边一致 -> 传输没问题，画面坏是在采集那一端（USB/乒乓缓冲）就坏了；
+ *   两边不同 -> 是传输把数据弄坏的。
+ * 走控制口是为了完全不动视频的线上格式，服务端解析不受影响；30 fps 下也就
+ * 30 个小包每秒，可以忽略。 */
+#define MR_CMD_FRAME_CRC      (0x8CU)
 #define MR_CMD_WAKE           (0x90U)  /* 板->PC：唤醒事件 */
 
 #define MR_GAME_MENU          (0xFFU)

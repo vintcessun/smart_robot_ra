@@ -34,6 +34,33 @@ static bool           g_mr_dhcp_active;
 /* 网段探测命中的网关，0 表示没探到。留给日志和后续排查用。 */
 static ULONG          g_probe_gateway;
 
+/* 最后一次收到上位机控制包的时刻（板子 uptime，毫秒），以及"到底听到过没有"。 */
+static volatile uint32_t g_last_ctrl_rx_ms;
+static volatile bool     g_ctrl_heard;
+
+/* 上位机还在听吗？
+ *
+ * 为什么需要这个：板子满速推流是 1700 包/秒。上位机那边一旦没有进程绑着 8005，
+ * 操作系统会对**每一个**到达的包回一条 ICMP 端口不可达 —— 1700 条/秒。实测这波
+ * ICMP 会把中间那台 LW-IP303 的 NAT 映射打掉：
+ *     复位后第一次监听  14181 包 (1773/s)
+ *     关掉 socket 3 秒再绑  5410 包 ( 676/s)
+ *     再关再开一次           0 包 (   0/s)   <- 从此彻底不通，只能复位板子
+ * 所以别对着一个没在听的主机狂发。上位机每 2 秒会发一个 CMD_PING，
+ * 超过这个窗口没听见就暂停推流，听见了立刻恢复。
+ *
+ * **开机后在听到上位机之前一个视频包都不发。** 这一条很重要：板子上电到上位机
+ * 起来之间往往有十几秒，这段时间对着没人监听的端口推流，同样会把 NAT 冲掉 ——
+ * 实测就是这么在测试还没开始时就已经不通了。上位机想收流，先发一个 CMD_PING。 */
+bool mr_transport_pc_listening(void)
+{
+    if (!g_ctrl_heard)
+    {
+        return false;
+    }
+    return (mr_uptime_ms() - g_last_ctrl_rx_ms) < MR_CTRL_SILENCE_LIMIT_MS;
+}
+
 /* 上位机地址。默认写死，收到任何一个控制包之后改成实际来源 —— 这样 PC 换 IP
  * 也能继续下发，而不是对着一个不存在的地址发。 */
 static volatile ULONG g_pc_address = PC_IP_ADDRESS_DEFAULT;
@@ -478,6 +505,10 @@ UINT mr_ctrl_receive(NX_PACKET ** pp_packet, ULONG wait_option)
             /* 学习上位机地址：默认值只在第一次收到包之前有效。 */
             g_pc_address = source_ip;
         }
+        /* 记下最后一次听到上位机的时间。视频发送靠它决定要不要推流 —— 见
+         * mr_transport_pc_listening()。 */
+        g_last_ctrl_rx_ms = mr_uptime_ms();
+        g_ctrl_heard = true;
     }
     return status;
 }

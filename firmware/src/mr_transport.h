@@ -24,6 +24,15 @@ UINT mr_transport_init(void);
 /* 链路是否已经 up（发送前先问一句，省得白白 allocate 包）。 */
 bool mr_transport_link_ready(void);
 
+/* 上位机在多久没消息之后就认为它不在听了（毫秒）。上位机每 2 秒发一个 CMD_PING，3 秒只容一次丢包。
+ * **不能设大**：上位机退出到下一个进程起来之间，板子会一直空发，
+ * 而满速 1000+ 包/秒对着没人听的端口发，几秒就足够把 NAT 映射冲掉。 */
+#define MR_CTRL_SILENCE_LIMIT_MS (3000U)
+
+/* 上位机还在听吗？视频发送用它决定要不要推流，避免对着没在听的主机狂发 UDP
+ * 把中间路由器的 NAT 映射冲掉。详见 mr_transport.c 里的说明。 */
+bool mr_transport_pc_listening(void);
+
 /* 发一个 MR v1 数据报。payload_len 必须 <= MR_MAX_PAYLOAD。
  * seq/frag/frags/ts_ms 由调用方给（视频要分片，音频和控制恒为 frag=0,frags=1）。*/
 bool mr_send(mr_channel_t channel,
