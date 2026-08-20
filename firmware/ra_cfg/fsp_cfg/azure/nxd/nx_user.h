@@ -7,6 +7,13 @@ extern "C" {
 
 /* NXD Source Common Configuration */
 
+/* 本工程只用 IPv4：MR v1 的三个口全是 IPv4 UDP，板子也没有 IPv6 上位机。
+ * NetX Duo 默认把整个 IPv6/ICMPv6/邻居发现都编进来，实测占 3.2 KB flash，
+ * 而本机 J-Link 只能写 MRAM 的前 160 KB（见 tools/flash.ps1），这 3 KB 是
+ * 实打实的。**这是人工加的一行**，和 ra_cfg/ 里别的东西一样，
+ * 点 "Generate Project Content" 会没。 */
+#define NX_DISABLE_IPV6
+
 /* Definition of the NX_CRYPTO_ECDH_MAX_KEY_SIZE is provided in both rm_netx_secure_crypto_cfg.h and nx_user.h
 to support larger buffer size to hold the wrapped keys, irrespective of whether NX_CRYPTO_STANDALONE_ENABLE
 is defined. */

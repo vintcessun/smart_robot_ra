@@ -4,7 +4,6 @@
 
                 extern void ra_usbx_host_uvc_camera_create(void);
 extern void user_thread_create(void);
-extern void usb_stream_thread_create(void);
 
                 uint32_t     g_fsp_common_thread_count;
                 bool         g_fsp_common_initialized;
@@ -59,7 +58,6 @@ extern void usb_stream_thread_create(void);
 
                     ra_usbx_host_uvc_camera_create();
 user_thread_create();
-usb_stream_thread_create();
 
 					#ifdef TX_USER_ENABLE_TRACE
 					TX_USER_ENABLE_TRACE;

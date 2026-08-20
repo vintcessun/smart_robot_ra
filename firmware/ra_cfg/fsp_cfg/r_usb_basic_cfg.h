@@ -76,7 +76,16 @@
             #if (RA_NOT_DEFINED != RA_NOT_DEFINED)
             #define USB_CFG_HAUD_USE
             #endif
-            #if (1 != RA_NOT_DEFINED)
+            /* USB 外设(device)模式在本工程里是**死代码**：那条 CDC-ACM 推流线
+             * 早就换成以太网了，生成出来的 usb_stream_thread_entry() 一进去就
+             * 把自己挂起。但只要这个宏还开着，FSP 就会把整个外设侧驱动
+             * （r_usb_pdriver / pstdrequest / plibusbip / preg_abs ...）编进来，
+             * 实测 11 KB flash —— 而本机 J-Link 只能写 MRAM 的前 160 KB
+             * （见 tools/flash.ps1）。摄像头走的是 host 模式(USB_CFG_HUVC_USE)，
+             * 不受影响。
+             *
+             * **这是人工改的 ra_cfg**，点 "Generate Project Content" 会没。 */
+            #if (RA_NOT_DEFINED != RA_NOT_DEFINED)
             #define USB_CFG_PCDC_USE
             #endif
             #if (RA_NOT_DEFINED != RA_NOT_DEFINED)
