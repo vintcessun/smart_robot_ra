@@ -127,7 +127,7 @@ void user_thread_entry(void)
 
 
     /* 舵机总线也不依赖网络，同样放在网络前面 —— 这样即使以太网没通，
-     * RTT 里也能看到 SCI6 有没有正常打开。它自带一个线程，收到命令才动总线。 */
+     * RTT 里也能看到 SCI8 有没有正常打开。它自带一个线程，收到命令才动总线。 */
     err = motion_start();
     if (FSP_SUCCESS != err)
     {

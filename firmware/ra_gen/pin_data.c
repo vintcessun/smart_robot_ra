@@ -479,12 +479,12 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] = {
     
     {
         .pin = BSP_IO_PORT_08_PIN_05,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_LCD_GRAPHICS)
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 TXD8（SCI8）。EK 模板原为 GLCDC LCD_TCON1（并口屏），本工程屏幕走 SCI4 SPI，用不到。 */
     },
     
     {
         .pin = BSP_IO_PORT_08_PIN_06,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_LCD_GRAPHICS)
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 RXD8（SCI8）。EK 模板原为 GLCDC LCD_TCON0。 */
     },
     
     {
@@ -542,15 +542,16 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] = {
         .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_ETHER_RMII)
     },
     
-    {
-        .pin = BSP_IO_PORT_09_PIN_08,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 TXD6（SCI6）。EK 模板里这两个脚压根没配。 */
-    },
-
-    {
-        .pin = BSP_IO_PORT_09_PIN_09,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 RXD6（SCI6）。 */
-    },
+    /* P908/P909 已经**不再配置**（原来是舵机的 TXD6/RXD6）。
+     *
+     * 舵机搬到 P805/P806（SCI8）去了，这里必须一并撤掉：留着的话这两个脚仍然被
+     * 复用成 SCI6 的收发脚，等于在那排排针上挂了两个会驱动电平的输出。
+     *
+     * 撤掉还有一个实打实的好处：扩展板正面那排排针的丝印是 `906 307 908 909 907`，
+     * P908/P909 正好夹在 RMII 的 RXD0(P906) 和 RXD1(P907) 中间。2026-08-20 那天
+     * 以太网两次断掉，根因都是接/碰这两个脚时把旁边的 RMII 收线带松了
+     * （现象：MDIO 读回 FFFF:FFFF、ip_rx 恒为 0）。舵机线离开这排排针之后，
+     * 这个耦合就没有了。 */
 
     {
         .pin = BSP_IO_PORT_09_PIN_07,

@@ -11,7 +11,7 @@
 
 FSP_HEADER
 
-/* LX-16A 总线：TXD6 = P908，RXD6 = P909，115200 8N1。 */
+/* LX-16A 总线：TXD8 = P805，RXD8 = P806（SCI8），115200 8N1。 */
 extern const uart_instance_t     g_servo_uart;
 extern sci_b_uart_instance_ctrl_t g_servo_uart_ctrl;
 extern const uart_cfg_t          g_servo_uart_cfg;

@@ -172,13 +172,13 @@ fsp_err_t servo_bus_init(void)
     err = g_servo_uart.p_api->open(g_servo_uart.p_ctrl, g_servo_uart.p_cfg);
     if ((FSP_SUCCESS != err) && (FSP_ERR_ALREADY_OPEN != err))
     {
-        APP_PRINT("SERVO: SCI6 打开失败 0x%x\r\n", err);
+        APP_PRINT("SERVO: SCI8 打开失败 0x%x\r\n", err);
         return err;
     }
 
     rx_flush();
     s_ready = true;
-    APP_PRINT("SERVO: 总线就绪 SCI6 %u 8N1（TXD6=P908 / RXD6=P909）\r\n",
+    APP_PRINT("SERVO: 总线就绪 SCI8 %u 8N1（TXD8=P805 / RXD8=P806）\r\n",
               (unsigned) SERVO_BAUD_RATE);
     return FSP_SUCCESS;
 }
