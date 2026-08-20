@@ -206,7 +206,16 @@ void ctx_sleep(game_ctx_t * p_ctx, uint32_t ms)
 
 void ctx_settle(game_ctx_t * p_ctx)
 {
-    for (;;)
+    /* 等手指抬起，但**最多等这么久**。
+     *
+     * 没有上限的话，触摸控制器一旦卡在"一直有手指"（GT911 偶尔会这样，尤其是屏
+     * 边缘受压或者 INT 线受扰之后），整个 UI 线程就永远停在这里 —— 表现是"屏幕
+     * 定住了，但网络和摄像头还在跑"，最难往触摸上想的一种现象。
+     *
+     * 2 秒比任何一次真实的按下都长得多；超时就当它抬起了，照样清状态。真卡住的
+     * 话下一次 input_feed 会重新认出"有手指"，界面顶多多吃一次误点，不会死。 */
+    uint32_t const deadline = port_now_ms() + 2000U;
+    while (!time_reached(port_now_ms(), deadline))
     {
         game_touch_t data;
         if (!port_touch_read(&data))

@@ -281,6 +281,31 @@ static bool run_round(game_ctx_t * p_ctx, uint32_t * p_score, uint32_t * p_misse
             }
         }
 
+        /* deadline 至少要在一个轮询周期之后。
+         *
+         * 不加这一条会**空转烧 CPU**：台上已经有两只地鼠（spawn 被 `alive < 2`
+         * 挡住）时 next_spawn 不再往后推，很快就变成过去时刻，而 deadline 取的
+         * 是几个时刻里最早的那个 —— 于是 ctx_event_until() 每次一进去就发现
+         * "已经超时了"，立刻返回，既不轮询也不睡，整个循环变成一个死转。
+         *
+         * **现在这套参数下它不会发生**，但只是个巧合：dwell 始终小于 2 倍
+         * interval（1500/900 和 600/400 都是 1.5 倍），所以每次该冒新的时台上
+         * 顶多剩一只，`alive < 2` 恒成立。谁把 whack_pace() 调成 dwell >= 2 倍
+         * interval，死转立刻就有了 —— 而那是个看起来完全无害的数值调整。
+         *
+         * 在 ESP32 那版上死转只是白耗电；在这块板上要命得多：UI 线程优先级 12，
+         * 空转会把 USBX(14)、舵机(16)、视频发送(18) 全饿死，现象是"玩打地鼠的
+         * 时候画面停了"。参考工程同样是 `end.min(next_spawn).min(now+250ms)`，
+         * 同样没有这个下限。
+         *
+         * 验证过：把 dwell 临时改成 4000 再拿掉这一条，sim 的空转检测立刻报
+         * "转了 200001 圈而虚拟时钟一格没动"；加回来就过。 */
+        uint32_t const floor_at = now + INPUT_POLL_MS;
+        if (time_reached(floor_at, deadline))
+        {
+            deadline = floor_at;
+        }
+
         int                 x     = 0;
         int                 y     = 0;
         input_event_t const event = ctx_event_until(p_ctx, deadline, &x, &y);

@@ -4,6 +4,7 @@
 #include "mr_video.h"
 #include "audio_service.h"
 #include "attention.h"
+#include "ui_thread_entry.h"
 #include "faces_gen.h"
 #include "motion.h"
 #include "common_utils.h"
@@ -343,6 +344,13 @@ void mr_ctrl_run(void)
             /* 这条一定要在控制线程里打：原来只有视频在发的时候才打，而
              * 视频要先听到上位机 —— 网络不通的时候恰恰一次都执行不到。 */
             mr_transport_dump_stats();
+            /* UI 线程的栈用到哪儿了。华容道那个 IDA* 最深递归 32 层，是全工程最
+             * 吃栈的一条路，而 ThreadX 默认不查溢出 —— 溢出的表现是莫名其妙的
+             * HardFault。这个数打在这里而不是 UI 线程里，是因为 UI 线程一进
+             * games_run() 就再也不回来了，没有地方定期打。 */
+            APP_PRINT("UI stack: 最高用过 %lu / %u 字节\r\n",
+                      (unsigned long) ui_thread_stack_high_water(),
+                      (unsigned) UI_THREAD_STACK_BYTES);
             last_report = now;
         }
     }

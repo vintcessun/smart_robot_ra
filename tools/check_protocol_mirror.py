@@ -148,7 +148,7 @@ def main(verbose: bool = False) -> int:
     elif verbose:
         print(f"  ✓ {len(c_cmds)} 个命令字的方向位都对")
 
-    print("\n舵机量程与整帧上限（LX-16A 协议已移植到 SCI6，见 firmware/src/servo_bus.c）：")
+    print("\n舵机量程与整帧上限（LX-16A 协议已移植到 SCI8，见 firmware/src/servo_bus.c）：")
     check("POS_MAX", _c_const(c, "MR_POS_MAX"), _py_const(py, "POS_MAX"), verbose=verbose)
     check("TIME_MAX_MS", _c_const(c, "MR_TIME_MAX_MS"), _py_const(py, "TIME_MAX_MS"), verbose=verbose)
     check("MAX_JOINTS", _c_const(c, "MR_MAX_JOINTS"), _py_const(py, "MAX_JOINTS"), verbose=verbose)

@@ -110,13 +110,61 @@ python tools\check_protocol_mirror.py -v
 
 30 项：包头布局、struct 格式串、16 个命令字、方向位、舵机量程、小游戏个数。
 
+## 屏幕上有什么
+
+开机顺序：**三条彩条 -> TATA 开机图 -> 开机自检页（只在有问题时出现）-> 游戏菜单**。
+
+| 屏 | 内容 |
+|---|---|
+| 开机自检页 | 屏幕/触摸/声音/网络/上位机/内存/舵机七行，出问题的行有浅红底。一切正常就跳过它直接进菜单；触摸坏了就永久停在这一页（那时候屏幕是唯一还能说话的器官），背光慢闪表示还活着 |
+| 游戏菜单 | 2x2 四张卡片：三子棋 / 记忆翻牌 / 打地鼠 / 华容道 |
+| 三子棋 | 会**故意放水**的 AI，三档难度的目标胜率 85% / 62% / 40%（是设定值，不是副产品，见 `game_ttt_ai.h` 里那个积分控制器） |
+| 记忆翻牌 | 4 / 6 / 9 对牌三关 |
+| 打地鼠 | 地鼠就是机器人自己那 22 张表情图；节奏跟着得分自己收紧 |
+| 华容道 | "提示"是真 IDA\* 解算器，报的"最少还要 N 步"是最优解不是估计 |
+| 模型说话时 | 游戏暂停，整屏画机器人的表情（上位机用 `CMD_FACE` 挑），说完自己恢复 |
+
+上位机那三条命令：
+
+```powershell
+python tools\set_game.py 0                    # 直接开三子棋（0xFF / menu = 回菜单）
+python tools\set_face.py 19 --speaking        # 换表情并让它显示出来
+python tools\set_face.py --speaking-off       # 把屏幕还给游戏
+```
+
+## 界面不用板子也能验
+
+`sim/` 把 `firmware/src/` 下**同一份 .c** 在电脑上编一遍，硬件那层换成一块内存
+帧缓冲 + 虚拟时钟 + 脚本化的手指（`sim/game_port_sim.c`）。界面代码只认
+`game_port.h` 那几个函数，谁偷偷 include 了 `hal_data.h`，电脑上这份就编不过。
+
+```powershell
+python tools\run_ui_sim.py             # 全跑
+python tools\run_ui_sim.py --tests     # 只跑逻辑断言（几秒）
+python tools\run_ui_sim.py --screens   # 只出图 -> sim\out\*.png
+```
+
+跑出来三样：
+
+* **字表覆盖检查** —— 直接扫 .c 源码里会画到屏幕上的字符串，缺一个字就红。
+  缺字在屏幕上是一个白窟窿，烧到板子上才看得见就太晚了。
+* **227 条逻辑断言** —— 触摸事件层的三条坑、三子棋几千局蒙特卡洛（实测胜率
+  84/62/40，对着设定的 85/62/40）、华容道 60 局照提示走到底步数分毫不差、
+  打地鼠节奏单调收紧且有下限、UTF-8 解码和排版。
+* **23 张截图** —— 菜单、四个游戏、说话时的表情、自检页各一张。
+
+模拟器里还有一条**空转检测**：界面里所有的等待最后都该落到 `port_sleep_ms()`，
+所以"虚拟时钟不走 = 有人在死转"。板上死转不是白耗电那么简单 —— UI 线程优先级
+12，会把 USBX(14)、舵机(16)、视频发送(18) 全饿死。它抓到过一个真的，见
+`docs/concurrency-audit.md` §2.4。
+
 ## 已知偏差和限制
 
 | 事项 | 说明 |
 |---|---|
 | **采样率 15.944 kHz 不是 16 kHz**（−0.35%） | GPTCLK 300 MHz ÷49 = 6.1224 MHz MCLK，SSIE ÷12 = 510.2 kHz BCLK，÷32 = LRCK。÷49 已是最优整数解（÷48 → +1.7%，÷50 → −2.3%），而且改时钟树会让已验证的 codec 系数（REG02=0x48）失效 |
-| **舵机 / 表情 / 小游戏命令收下但不执行** | 板上没有舵机；屏幕渲染这一版没做。`mr_ctrl.c` 里收到就打一行 RTT 日志 |
-| **触摸屏还没接线** | 代码已合入并编译通过，但没跑过真硬件。探测不到 GT911 时 UI 线程每 10 秒重试一次，不影响音视频 |
+| **音频这一版没编进来** | `AUDIO_SERVICE_ENABLE 0`。ES8311 的代码都在，按用户要求先不加 |
+| **表情不再一直挂在屏上** | 屏幕现在是小游戏，表情只在模型说话时（`CMD_SPEAKING 1`）整屏出现。手工验证表情要 `python tools\set_face.py 19 --speaking` |
 | **摄像头固定 320×240 MJPEG** | 基座工程如此。要改分辨率得同时动 `ra_usbx_host_uvc_camera_entry.c` 的 `PIC_WIDTH/HEIGHT` 并重新评估 SRAM |
 | **本机没装 Renesas Flash Programmer** | 烧录走 Keil 自带的 `JLink.exe`（它的 JLinkARM.dll 里有 R7KA8P1）。要用 RFP 的话参考工程验证过的命令在计划文档里 |
 | **e2 studio 的工具链没注册** | `tools\build.ps1` 用把 GCC 放进 PATH 的办法绕过；在 IDE 里点 Build 之前要先在 Renesas Toolchain Management 里加上 `D:\Software\Arm GNU Toolchain arm-none-eabi\13.2 Rel1` |
@@ -130,10 +178,14 @@ ThreadX，数字越小优先级越高。
 | 2 | NetX IP（NetX 内部建） | 4 KB | ARP / ICMP / UDP |
 | 6 | `ES8311 audio` | 4 KB | SSIE0 全双工，20 ms 一块；上行 kind=2 → 8016 |
 | 10 | `MR control` | 3 KB | 控制口 2233 收发 + 每 5 秒 PONG |
-| 12 | `UI touch` | 6 KB | GT911 + ST7796（可缺席） |
+| 12 | `UI touch` | 12 KB | GT911 + ST7796：开机自检页 -> 游戏菜单 -> 四个小游戏（可缺席）|
 | 14 | USBX Host UVC | 20 KB | 摄像头枚举与取帧 |
-| 16 | USB FS Stream | 4 KB | 旧 CDC 通路，入口即自挂起 |
+| 16 | `motion` | 2 KB | LX-16A 舵机总线（串口独占） |
 | 18 | `User Thread` | 4 KB | 整帧 MJPEG 切片 → kind=1 → 8005 |
+
+UI 线程 12 KB 是量出来的不是拍的：最深一条是华容道求提示的 IDA\* 递归 32 层
+（`search()` 栈帧 96 字节 = 3 KB）。控制口每 30 秒打一行
+`UI stack: 最高用过 N / 12288 字节`，实际余量看那个数。
 
 **音频必须高于视频发送**：视频循环里用的是 `tx_thread_relinquish()`，它只让给
 同优先级的就绪线程；音频要是排在下面，20 ms 的节拍会被一帧 MJPEG 的十几个分片挡住。

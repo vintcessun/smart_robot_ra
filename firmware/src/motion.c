@@ -231,13 +231,16 @@ static void motion_thread_entry(ULONG input)
          *   tx=0                     -> 命令根本没走到总线（排队/解包/总线没开）
          *   tx 涨、rx_bytes=0        -> 只发不收：TX/RX 接反，或者没共地
          *   rx_bytes 涨、rx_frames=0 -> 线对了但组不成帧：波特率不对（8N1/115200）
-         *   tx_err 涨                -> 硬件报了帧错误/溢出/校验错
+         *   tx_err 涨                -> **中断**报的硬件帧错误/溢出/校验错
+         *   tx_fail 涨               -> **线程**这边 write() 被拒或没等到完成中断
+         *                               （驱动没打开/忙/时钟没起来），跟线没关系
          *
          * 打在这里而不是定期打：一条命令一行，和你敲的每次 servo_cmd.py 一一对应，
          * 不动手时一行都不刷。 */
-        APP_PRINT("SERVO: tx=%lu tx_err=%lu rx_bytes=%lu rx_frames=%lu read_timeout=%lu\r\n",
+        APP_PRINT("SERVO: tx=%lu tx_err=%lu tx_fail=%lu rx_bytes=%lu rx_frames=%lu read_timeout=%lu\r\n",
                   (unsigned long) g_servo_tx_packets,
                   (unsigned long) g_servo_tx_errors,
+                  (unsigned long) g_servo_tx_failures,
                   (unsigned long) g_servo_rx_bytes,
                   (unsigned long) g_servo_rx_frames,
                   (unsigned long) g_servo_read_timeouts);

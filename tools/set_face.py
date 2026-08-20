@@ -2,9 +2,20 @@
 """从电脑给板子发 MR v1 的 CMD_FACE，切换屏幕上的表情。
 
     python tools/set_face.py --list                 # 看有哪些表情
-    python tools/set_face.py 17                     # 按下标
-    python tools/set_face.py question               # 按名字
-    python tools/set_face.py --cycle 2              # 每 2 秒换一个，走一圈
+    python tools/set_face.py 17 --speaking          # 按下标（并让它显示出来）
+    python tools/set_face.py question --speaking    # 按名字
+    python tools/set_face.py --cycle 2 --speaking   # 每 2 秒换一个，走一圈
+
+**为什么多了个 --speaking**
+
+板子现在**不是**一直挂着一张脸了：不说话的时候屏幕上是游戏菜单/小游戏，表情只
+在模型开口的时候整屏出现（和 ESP32 那版一致，见 firmware/src/games.h 的
+ctx_gate）。所以光发 CMD_FACE 屏幕上看不出任何变化 —— 它只是把下标记下来，等下
+一句话开口时用。
+
+`--speaking` 会在换脸之前先发一条 `CMD_SPEAKING 1`，用完 `--speaking-off` 或者
+Ctrl-C（会自动补一条 0）把屏幕还给游戏。真跑上位机的时候这两条是模型自己发的，
+这个开关只是给手工验证用。
 
 下标就是 resources/faces.json 的顺序，和固件 firmware/src/faces_gen.c 的
 g_face_names[] 同源（都由 tools/gen_faces_c.py 生成）。
@@ -35,6 +46,7 @@ PORT_CTRL = 2233
 
 CMD_FACE = 0x08
 CMD_PING = 0x04
+CMD_SPEAKING = 0x07
 
 ROOT = Path(__file__).resolve().parents[1]
 FACES_JSON = ROOT / "resources" / "faces.json"
@@ -96,6 +108,11 @@ def main() -> int:
     ap.add_argument("--loop", action="store_true", help="--cycle 走完不停，一直转")
     ap.add_argument("--repeat", type=int, default=2, help="每条命令发几遍（默认 2）")
     ap.add_argument("--ping", action="store_true", help="先发一条 PING")
+    ap.add_argument("--speaking", action="store_true",
+                    help="先发 CMD_SPEAKING 1，让表情真的显示出来（不发的话屏幕上是游戏，"
+                         "表情只是被记下来等下一句话）。退出时自动补一条 0")
+    ap.add_argument("--speaking-off", action="store_true",
+                    help="只发一条 CMD_SPEAKING 0，把屏幕还给游戏，然后退出")
     args = ap.parse_args()
 
     if args.list:
@@ -106,8 +123,8 @@ def main() -> int:
             print(f"{i:3d}  {n}")
         return 0
 
-    if (args.face is None) and (args.cycle is None):
-        ap.error("给一个表情下标/名字，或者用 --cycle")
+    if (args.face is None) and (args.cycle is None) and not args.speaking_off:
+        ap.error("给一个表情下标/名字，或者用 --cycle / --speaking-off")
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     if args.board.endswith(".255"):
@@ -118,10 +135,27 @@ def main() -> int:
     dest = (args.board, PORT_CTRL)
     seq = 0
 
+    def speaking(on: bool) -> None:
+        nonlocal seq
+        # 发两遍：UDP 会丢，而"说完了"丢了的话屏幕会一直停在那张脸上。
+        for _ in range(2):
+            sock.sendto(control(CMD_SPEAKING, bytes([1 if on else 0]), seq), dest)
+            seq += 1
+            time.sleep(0.02)
+        print(f"-> SPEAKING {1 if on else 0}")
+
     if args.ping:
         sock.sendto(control(CMD_PING, seq=seq), dest)
         seq += 1
         print(f"-> PING {args.board}:{PORT_CTRL}")
+
+    if args.speaking_off:
+        speaking(False)
+        sock.close()
+        return 0
+
+    if args.speaking:
+        speaking(True)
 
     try:
         if args.cycle is not None:
@@ -141,6 +175,13 @@ def main() -> int:
     except KeyboardInterrupt:
         print("\n停止")
     finally:
+        # 开了 --speaking 就一定要还回去，否则屏幕会永远停在那张脸上，
+        # 孩子玩不了游戏，而且看起来像板子死了。
+        if args.speaking:
+            try:
+                speaking(False)
+            except OSError:
+                pass
         sock.close()
     return 0
 

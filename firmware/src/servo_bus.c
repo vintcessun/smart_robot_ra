@@ -31,6 +31,7 @@ static volatile bool s_tx_error;
 
 volatile uint32_t g_servo_tx_packets;
 volatile uint32_t g_servo_tx_errors;
+volatile uint32_t g_servo_tx_failures;
 volatile uint32_t g_servo_rx_bytes;
 volatile uint32_t g_servo_rx_frames;
 volatile uint32_t g_servo_read_timeouts;
@@ -215,13 +216,15 @@ static fsp_err_t servo_send(uint8_t id, uint8_t cmd,
     fsp_err_t err = g_servo_uart.p_api->write(g_servo_uart.p_ctrl, packet, len);
     if (FSP_SUCCESS != err)
     {
-        g_servo_tx_errors++;
+        /* 线程侧的失败记在 failures 里，不记在 errors 里 —— errors 是中断独占
+         * 的，两边都加会丢计数（见 servo_bus.h 顶上那段）。 */
+        g_servo_tx_failures++;
         return err;
     }
 
     if (TX_SUCCESS != tx_semaphore_get(&s_tx_done, SERVO_TX_TIMEOUT_MS))
     {
-        g_servo_tx_errors++;
+        g_servo_tx_failures++;
         return FSP_ERR_TIMEOUT;
     }
 

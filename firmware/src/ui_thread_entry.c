@@ -11,7 +11,22 @@
 #include "common_utils.h"
 #include "tx_api.h"
 
-#define UI_THREAD_STACK_SIZE (6144U)
+/* 12 KB。原来是 6 KB，够当时那版"画一张表情"用；现在屏幕上跑的是四个游戏，
+ * 最深的一条路是华容道的"提示"按钮：
+ *
+ *     ui_thread_entry -> app_face_ui_run -> games_run -> puzzle_play
+ *                     -> puzzle_hint -> search() 递归最深 32 层
+ *
+ * search() 的栈帧量出来是 96 字节（9 个寄存器 + sub sp,#60，见
+ * arm-none-eabi-objdump -d src/game_puzzle_solver.o），32 层就是 3,072 字节，
+ * 加上上面那串调用和 RTT 打印的局部缓冲，6 KB 只剩两千出头的余量 —— 而
+ * ThreadX 默认不查栈溢出，真溢出了表现是莫名其妙的 HardFault，最难查的那一类。
+ *
+ * RAM 一点都不紧（1.9 MB 里用了 866 KB），多给 6 KB 是白送的。
+ * 实际用了多少不用猜：ui_thread_stack_high_water() 量得出来。
+ *
+ * 具体的数在 ui_thread_entry.h（打印的地方要用），这里只取个短名字。 */
+#define UI_THREAD_STACK_SIZE UI_THREAD_STACK_BYTES
 /* 12 = 低于 NetX IP(2)、音频(6)、控制口(10)，高于 USBX(14) 和视频发送(18)。
  *
  * 比视频高是安全的，前提是 ra8p1_touch_port.c 里的忙等已经换成信号量（已换）：
@@ -49,12 +64,38 @@ static void ui_thread_entry(ULONG input)
     }
 }
 
+/* 栈染色用的图案。挑一个既不是 0 也不是常见指针/计数值的数，扫的时候不会把
+ * 真实数据误当成"没用过"。 */
+#define UI_STACK_PAINT (0xA5A5A5A5UL)
+
+uint32_t ui_thread_stack_high_water(void)
+{
+    /* 从栈底（数组开头，也就是**最深**处）往上找第一个被改过的字。
+     *
+     * 为什么要有这个：ThreadX 默认不查栈溢出，溢出的表现是莫名其妙的
+     * HardFault ——「明明没改这块代码怎么就崩了」那一类。有了这个数，
+     * "还剩多少"是量出来的，不是猜的。 */
+    uint32_t untouched = 0U;
+    while ((untouched < (UI_THREAD_STACK_SIZE / sizeof(ULONG))) &&
+           (UI_STACK_PAINT == (uint32_t) s_ui_stack[untouched]))
+    {
+        untouched++;
+    }
+    return (uint32_t) (UI_THREAD_STACK_SIZE - (untouched * sizeof(ULONG)));
+}
+
 fsp_err_t ui_thread_start(void)
 {
     static bool s_started;
     if (s_started)
     {
         return FSP_SUCCESS;
+    }
+
+    /* 先染色再建线程：tx_thread_create 只在栈顶放一点东西，剩下的原样保留。 */
+    for (uint32_t i = 0U; i < (UI_THREAD_STACK_SIZE / sizeof(ULONG)); i++)
+    {
+        s_ui_stack[i] = (ULONG) UI_STACK_PAINT;
     }
 
     UINT const status = tx_thread_create(&s_ui_thread,

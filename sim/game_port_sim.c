@@ -4,6 +4,7 @@
 
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define FB_PIXELS ((size_t) GAME_SCREEN_W * (size_t) GAME_SCREEN_H)
@@ -134,8 +135,35 @@ void port_bitmap_1bpp(int             x,
     }
 }
 
+/* 空转检测：读了多少次触摸而时钟一格没动。
+ *
+ * 界面里所有"等"最后都落到 port_sleep_ms()，所以**时钟不走 = 谁在死转**。板上
+ * 死转只是白耗电吗？不是：UI 线程优先级 12，空转会把 USBX(14)、舵机(16)、视频
+ * 发送(18) 全饿死，现象是"玩着玩着画面停了"，而且极难往界面上想。
+ *
+ * 这个计数器抓过一个真的：打地鼠台上有两只地鼠时 spawn 被挡住，next_spawn 变成
+ * 过去时刻，ctx_event_until() 每次一进去就"已经超时"，立刻返回，不睡也不轮询。 */
+static uint32_t s_reads_without_tick;
+#define SPIN_LIMIT (200000U)
+
+static void note_progress_without_tick(void)
+{
+    s_reads_without_tick++;
+    if (s_reads_without_tick > SPIN_LIMIT)
+    {
+        (void) fprintf(stderr,
+                       "sim: **死转** —— 转了 %u 圈而虚拟时钟一格没动。\n"
+                       "     界面里所有的等待最后都该落到 port_sleep_ms()，\n"
+                       "     有一条路没落上。板上的表现是 UI 线程空转把低优先级\n"
+                       "     的 USBX/舵机/视频全饿死。\n",
+                       (unsigned) s_reads_without_tick);
+        abort();
+    }
+}
+
 bool port_touch_read(game_touch_t * p_out)
 {
+    note_progress_without_tick();
     memset(p_out, 0, sizeof(*p_out));
     if (s_finger_down)
     {
@@ -149,6 +177,11 @@ bool port_touch_read(game_touch_t * p_out)
 
 uint32_t port_now_ms(void)
 {
+    /* 查时间这条路也要数。**光数 port_touch_read 是不够的**：真出问题的那种循环
+     * 是「算个 deadline -> ctx_event_until 一进去就发现已经超时 -> 立刻返回」，
+     * 整圈下来一次触摸都没读，只查了时间。第一版检测器就是漏在这儿，把打地鼠的
+     * 死转放过去了。 */
+    note_progress_without_tick();
     return s_now_ms;
 }
 
@@ -199,6 +232,7 @@ void port_sleep_ms(uint32_t ms)
     /* 0 表示"让一次 CPU"。虚拟时钟里也得往前走一格，否则一个 relinquish 循环
      * 会把模拟器卡死。 */
     s_now_ms += (0U == ms) ? 1U : ms;
+    s_reads_without_tick = 0U;
 
     if (s_auto_up_pending && ((int32_t) (s_now_ms - s_auto_up_at) >= 0))
     {

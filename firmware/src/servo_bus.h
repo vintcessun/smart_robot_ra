@@ -143,11 +143,23 @@ bool servo_read_position(uint8_t id, uint16_t * p_units);
 bool servo_read_vin(uint8_t id, uint16_t * p_millivolts);
 bool servo_read_temperature(uint8_t id, uint8_t * p_celsius);
 
-/* 诊断计数器，J-Link 直接读得到。 */
-extern volatile uint32_t g_servo_tx_packets;
-extern volatile uint32_t g_servo_tx_errors;
-extern volatile uint32_t g_servo_rx_bytes;
-extern volatile uint32_t g_servo_rx_frames;
-extern volatile uint32_t g_servo_read_timeouts;
+/* 诊断计数器，J-Link 直接读得到。
+ *
+ * 每一个都**只有一个写者**，这是刻意的：`x++` 是读-改-写三步，两个上下文同时
+ * 加会丢计数。原来 g_servo_tx_errors 是中断和线程两边都加的（中断里报硬件帧
+ * 错误、线程里报 write() 被拒和完成超时），既有竞争，两种完全不同的故障还混在
+ * 一个数里 —— 现在拆成两个，谁写谁清清楚楚：
+ *
+ *     g_servo_tx_errors    只有中断写：硬件报的帧错误/校验错/溢出/BREAK
+ *                          -> 线接错了、波特率不对、总线上有干扰
+ *     g_servo_tx_failures  只有舵机线程写：write() 被拒，或者发完没等到完成中断
+ *                          -> 驱动层的问题（没打开、忙、时钟没起来）
+ */
+extern volatile uint32_t g_servo_tx_packets;   /* 舵机线程写 */
+extern volatile uint32_t g_servo_tx_errors;    /* 中断写 */
+extern volatile uint32_t g_servo_tx_failures;  /* 舵机线程写 */
+extern volatile uint32_t g_servo_rx_bytes;     /* 中断写 */
+extern volatile uint32_t g_servo_rx_frames;    /* 舵机线程写 */
+extern volatile uint32_t g_servo_read_timeouts;/* 舵机线程写 */
 
 #endif /* SERVO_BUS_H */
