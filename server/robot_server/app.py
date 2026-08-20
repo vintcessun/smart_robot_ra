@@ -122,6 +122,52 @@ def build_pipeline(cfg: Config, bus: EventBus, audio_conn, frames=None,
     return Pipeline(stages)
 
 
+def _bind_downlink_source_port(cfg, bus, ctrl_conn, sidecar) -> bool:
+    """把下行的**源端口**钉到控制口上（默认 2233）。启动流程里的固定一步。
+
+    # 为什么必须是这个源端口
+
+    板子可能挂在一台做 NAT 的无线转接器后面（本机实测的是 LW-IP303：给板子发
+    192.168.8.161，对外是 10.142.195.54）。这类 NAT 是**地址+端口受限**的 ——
+    只有从板子发出去的那个「目标地址:端口」回来的包才会被转进内网。板子的 PONG
+    是从 :2233 发到上位机 :2233，所以上位机也必须从 :2233 发回去。
+
+    用临时源端口发的下行会被 NAT **静默丢掉**：本机 sendto 成功、日志写着
+    `sent: True`，板子的 ip_rx 纹丝不动。2026-08-21 实测钉死过：同一条 CMD_GAME
+    从临时端口连发 5 条，板子 RTT 里一行 `MR ctrl: GAME` 都没有；从 :2233 发就正常。
+
+    # 为什么借薄层旁路那个 socket，而不是自己再绑一个
+
+    UDP 一个端口只能有一个监听者，而控制口上**必须有人收**（板子的 PONG 就是
+    地址簿认出它的唯一依据）。薄层旁路已经绑着它了，所以下行借它发，收发同一个
+    socket —— 这也正是 NAT 想看到的对称。
+
+    返回有没有钉上。钉不上不是致命错误（直连、桥接拓扑下临时端口照样能到），
+    但要**大声说出来**：NAT 后面那种情况下，静默失败的表现是"下发全都没反应"，
+    而日志里每一条都写着成功，极难往这儿想。
+    """
+    if cfg.robot_link != "mr":
+        return False
+    if not hasattr(ctrl_conn, "use_control_sender"):
+        return False
+
+    send = getattr(sidecar, "send_control", None) if sidecar is not None else None
+    if send is None:
+        bus.log(
+            "warn", "robot",
+            f"下行走的是临时源端口（薄层旁路没开，MR_SIDECAR_ENABLED=false）。"
+            f"直连/桥接没问题；板子要是挂在做 NAT 的转接器后面，"
+            f"下发会被静默丢掉而日志照样写成功。",
+        )
+        return False
+
+    ctrl_conn.use_control_sender(send)
+    bus.log("info", "robot",
+            f"下行源端口已钉到 udp/{cfg.mr_control_port}（NAT 后面必须这样，见 app.py）")
+    bus.status("robot.downlink_port", cfg.mr_control_port)
+    return True
+
+
 async def run(cfg: Config | None = None) -> None:
     cfg = cfg or Config.from_env()
     bus = EventBus(ring_size=cfg.log_ring_size)
@@ -152,12 +198,8 @@ async def run(cfg: Config | None = None) -> None:
     if cfg.robot_link == "mr" and cfg.mr_sidecar_enabled:
         sidecar = MrSidecar(cfg, bus)
         await sidecar.start()
-        # 下行也从控制口那个 socket 出去（源端口 2233）。板子挂在做 NAT 的无线
-        # 转接器后面时，只有从它发出去的那个地址:端口回来的包才转得进内网 ——
-        # 用临时源端口发的下行会被 NAT 静默丢掉，理由和实测见
-        # MrSidecar.send_control。
-        if hasattr(ctrl_conn, "use_control_sender"):
-            ctrl_conn.use_control_sender(sidecar.send_control)
+
+    _bind_downlink_source_port(cfg, bus, ctrl_conn, sidecar)
 
     studio = None
     if cfg.studio_enabled:  # 8082 正式对外功能门户（语音/积木编程、视觉认知、模型微调）
