@@ -67,7 +67,13 @@ def parse_joint(token: str) -> tuple[int, int]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="给板子发 MR v1 舵机命令")
-    ap.add_argument("--board", default="10.142.195.54", help="板子 IP")
+    ap.add_argument("--board", default="10.142.195.54",
+                    help="板子 IP。板子和 PC 不在同一个可路由网段时填 255.255.255.255，"
+                         "并用 --from 指定从哪块网卡出去（直接填 IP 会报"
+                         "WinError 10051 网络不可达）")
+    ap.add_argument("--from", dest="src", default="0.0.0.0",
+                    help="控制包从哪个本机地址发出去。PC 默认路由走 WiFi、板子却在"
+                         "有线口上时必须指定，否则包从 WiFi 出去，板子收不到")
     ap.add_argument("--timeout", type=float, default=1.0, help="read 等回复的秒数")
     sub = ap.add_subparsers(dest="what", required=True)
 
@@ -85,13 +91,26 @@ def main() -> int:
 
     args = ap.parse_args()
     dest = (args.board, PORT_CTRL)
+    broadcast = args.board.endswith(".255")
+
+    def make_socket(bind_port: int | None = None) -> socket.socket:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if broadcast:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        if bind_port is not None:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((args.src, bind_port))
+        elif args.src != "0.0.0.0":
+            # 只发不收也要绑源地址，否则包会从默认路由（WiFi）出去。
+            s.bind((args.src, 0))
+        return s
 
     if args.what == "move":
         payload = struct.pack(
             "<BHH", args.id & 0xFF, check_pos(args.position, "位置"), check_time(args.time_ms)
         )
         packet = control(CMD_SERVO, payload)
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock = make_socket()
         sock.sendto(packet, dest)
         sock.close()
         print(f"-> SERVO id={args.id} pos={args.position} {args.time_ms}ms")
@@ -104,7 +123,7 @@ def main() -> int:
         body = struct.pack("<HB", check_time(args.time_ms), len(joints))
         for jid, pos in joints:
             body += struct.pack("<BH", jid & 0xFF, pos)
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock = make_socket()
         sock.sendto(control(CMD_SERVO_FRAME, body), dest)
         sock.close()
         print(f"-> SERVO_FRAME {len(joints)} 个关节，{args.time_ms}ms：" +
@@ -117,9 +136,8 @@ def main() -> int:
         raise SystemExit(f"最多读 {MAX_JOINTS} 个，给了 {len(ids)} 个")
     body = bytes([len(ids)]) + bytes(i & 0xFF for i in ids)
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.bind(("0.0.0.0", PORT_CTRL))
+        sock = make_socket(PORT_CTRL)
     except OSError as exc:
         raise SystemExit(f"绑不上 udp/{PORT_CTRL}：{exc}\n"
                          f"（view_camera.py 也占这个口，先把它关掉）") from exc

@@ -220,6 +220,26 @@ static void motion_thread_entry(ULONG input)
                 break;
         }
         g_motion_executed++;
+
+        /* 每执行完一条命令就把总线计数器打出来。
+         *
+         * 这五个数 servo_bus.c 里一直在记，但在这之前**从来没有被打印过** ——
+         * 和 mr_transport_dump_stats() 早期那个毛病一样（写好了没人调）。
+         * 接上舵机做首次联调时，它们是唯一能分清下面这三种情况的东西：
+         *
+         *   tx=0                     -> 命令根本没走到总线（排队/解包/总线没开）
+         *   tx 涨、rx_bytes=0        -> 只发不收：TX/RX 接反，或者没共地
+         *   rx_bytes 涨、rx_frames=0 -> 线对了但组不成帧：波特率不对（8N1/115200）
+         *   tx_err 涨                -> 硬件报了帧错误/溢出/校验错
+         *
+         * 打在这里而不是定期打：一条命令一行，和你敲的每次 servo_cmd.py 一一对应，
+         * 不动手时一行都不刷。 */
+        APP_PRINT("SERVO: tx=%lu tx_err=%lu rx_bytes=%lu rx_frames=%lu read_timeout=%lu\r\n",
+                  (unsigned long) g_servo_tx_packets,
+                  (unsigned long) g_servo_tx_errors,
+                  (unsigned long) g_servo_rx_bytes,
+                  (unsigned long) g_servo_rx_frames,
+                  (unsigned long) g_servo_read_timeouts);
     }
 }
 
