@@ -1,0 +1,32 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15088 ip_rx=276 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15094 ip_rx=285 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15100 ip_rx=292 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15106 ip_rx=298 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15112 ip_rx=305 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15118 ip_rx=317 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: rx=79 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15124 ip_rx=336 tx_drop=218 | pool 44/56 empty=0
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: 舵机队列满了，丢掉这一条（上位机发得比舵机走得快）
+MR ctrl: rx=159 dropped=0 unknown=0
+MR ctrl: rx=159 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15137 ip_rx=435 tx_drop=218 | pool 44/56 empty=0

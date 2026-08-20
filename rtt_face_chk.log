@@ -1,0 +1,28 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+MR video sent=750 failed=0 skipped=3855 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15038 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=3888 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15038 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=3921 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15038 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+UVC-HS MJPEG: 828 KB/s, 33 fps, 320x240, last=25595 bytes, dropped=18
+MR video sent=750 failed=0 skipped=3955 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15039 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=3988 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15039 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=4021 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15039 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=4055 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15039 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=4088 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15039 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+UVC-HS MJPEG: 827 KB/s, 33 fps, 320x240, last=25694 bytes, dropped=18
+MR video sent=750 failed=0 skipped=4121 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15040 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=4155 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15040 ip_rx=169 tx_drop=218 | pool 44/56 empty=0
+MR video sent=750 failed=0 skipped=4189 oversize=0 bridge_drop=2248 div=1
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15040 ip_rx=1MR ctrl: rx=61 dropped=0 unknown=0
+NETX  video_tx=14247(19458792B) audio_tx=0 | ip_tx=15058 ip_rx=211 tx_drop=218 | pool 44/56 empty=0

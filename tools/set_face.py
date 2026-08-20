@@ -84,7 +84,12 @@ def main() -> int:
     names = face_names()
     ap = argparse.ArgumentParser(description="给板子发 CMD_FACE 切表情")
     ap.add_argument("face", nargs="?", help="表情下标或名字")
-    ap.add_argument("--board", default="10.142.195.54", help="板子 IP")
+    ap.add_argument("--board", default="10.142.195.54",
+                    help="板子 IP。板子和 PC 不在同一个可路由网段时填 255.255.255.255，"
+                         "并用 --from 指定从哪块网卡出去")
+    ap.add_argument("--from", dest="src", default="0.0.0.0",
+                    help="控制包从哪个本机地址发出去。PC 默认路由走 WiFi、板子却在"
+                         "有线口上时必须指定，否则包从 WiFi 出去，板子收不到")
     ap.add_argument("--list", action="store_true", help="列出所有表情")
     ap.add_argument("--cycle", type=float, metavar="SECONDS",
                     help="每隔这么多秒换一个，把 %d 个表情走一圈" % len(names))
@@ -105,6 +110,11 @@ def main() -> int:
         ap.error("给一个表情下标/名字，或者用 --cycle")
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if args.board.endswith(".255"):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    if args.src != "0.0.0.0":
+        # 只发不收也要绑源地址，否则包会从默认路由（WiFi）出去。
+        sock.bind((args.src, 0))
     dest = (args.board, PORT_CTRL)
     seq = 0
 
