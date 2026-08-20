@@ -64,20 +64,29 @@ static void ui_thread_entry(ULONG input)
     }
 }
 
-/* 栈染色用的图案。挑一个既不是 0 也不是常见指针/计数值的数，扫的时候不会把
- * 真实数据误当成"没用过"。 */
-#define UI_STACK_PAINT (0xA5A5A5A5UL)
+/* 空闲栈的标记值。**这是 ThreadX 自己填的，不是我们填的**：
+ * `tx_thread_create()` 里有一句
+ *
+ *     TX_MEMSET(stack_start, ((UCHAR) TX_STACK_FILL), stack_size);
+ *
+ * 把整块栈铺成 0xEF（tx_api.h:184），而且 tx_api.h:2160 明确禁止
+ * `TX_DISABLE_STACK_FILLING`，所以这个填充是有保证的。
+ *
+ * 上一版这里自己染 0xA5A5A5A5，**染完就被 tx_thread_create 抹掉了** —— 于是
+ * 扫描从第 0 个字就对不上，永远报"12288 / 12288 全用满"。烧到板子上第一次看
+ * 日志就是这个数，一眼假。模拟器抓不到它：那边根本没有 ThreadX。 */
+#define UI_STACK_FILL (0xEFEFEFEFUL)
 
 uint32_t ui_thread_stack_high_water(void)
 {
-    /* 从栈底（数组开头，也就是**最深**处）往上找第一个被改过的字。
+    /* 从栈底（数组开头，也就是**最深**处）往上找第一个被动过的字。
      *
      * 为什么要有这个：ThreadX 默认不查栈溢出，溢出的表现是莫名其妙的
      * HardFault ——「明明没改这块代码怎么就崩了」那一类。有了这个数，
      * "还剩多少"是量出来的，不是猜的。 */
     uint32_t untouched = 0U;
     while ((untouched < (UI_THREAD_STACK_SIZE / sizeof(ULONG))) &&
-           (UI_STACK_PAINT == (uint32_t) s_ui_stack[untouched]))
+           (UI_STACK_FILL == (uint32_t) s_ui_stack[untouched]))
     {
         untouched++;
     }
@@ -92,12 +101,7 @@ fsp_err_t ui_thread_start(void)
         return FSP_SUCCESS;
     }
 
-    /* 先染色再建线程：tx_thread_create 只在栈顶放一点东西，剩下的原样保留。 */
-    for (uint32_t i = 0U; i < (UI_THREAD_STACK_SIZE / sizeof(ULONG)); i++)
-    {
-        s_ui_stack[i] = (ULONG) UI_STACK_PAINT;
-    }
-
+    /* 不用自己染色：tx_thread_create() 会把整块栈铺成 0xEF，见 UI_STACK_FILL。 */
     UINT const status = tx_thread_create(&s_ui_thread,
                                          (CHAR *) "UI touch",
                                          ui_thread_entry,

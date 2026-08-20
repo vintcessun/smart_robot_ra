@@ -14,9 +14,10 @@ fsp_err_t ui_thread_start(void);
 
 /* UI 线程的栈**历史最高**用了多少字节。
  *
- * 建线程之前整块栈染成 0xA5A5A5A5，这里从最深处往回找第一个被改过的字。最深的
- * 一条路是华容道求提示时 IDA* 那 32 层递归 —— ThreadX 默认不查栈溢出，溢出的
- * 表现是莫名其妙的 HardFault，所以这个数值得定期打出来看。 */
+ * 靠的是 ThreadX 自己在 tx_thread_create() 里把整块栈铺成的 0xEF：从最深处往回
+ * 找第一个被动过的字。最深的一条路是华容道求提示时 IDA* 那 32 层递归 ——
+ * ThreadX 默认不查栈溢出，溢出的表现是莫名其妙的 HardFault，所以这个数值得定期
+ * 打出来看。 */
 uint32_t ui_thread_stack_high_water(void);
 
 #endif /* UI_THREAD_ENTRY_H */
