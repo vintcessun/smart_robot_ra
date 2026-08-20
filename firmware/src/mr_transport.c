@@ -3,6 +3,7 @@
 #include "ethernet_data.h"
 #include "dp83848_phy.h"
 #include "common_utils.h"
+#include "health.h"
 #include "nxd_dhcp_client.h"
 #include <string.h>
 
@@ -496,6 +497,23 @@ UINT mr_transport_init(void)
               (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 24) & 0xFF), (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 16) & 0xFF),
               (unsigned) ((PC_IP_ADDRESS_DEFAULT >> 8) & 0xFF), (unsigned) (PC_IP_ADDRESS_DEFAULT & 0xFF),
               (unsigned) MR_PORT_VIDEO, (unsigned) MR_PORT_AUDIO, (unsigned) MR_PORT_CTRL);
+
+    /* 报给开机自检页（health.h）。屏幕上那一行是拿着板子的人唯一能看到网络状态
+     * 的地方 —— RTT 要接调试器，而这台机器多半是不接的。
+     *
+     * DHCP 还是静态**不算问题**：两种都能用，硬要为此弹一页自检去挡着孩子玩游戏
+     * 没道理。地址本身显示在那一行上，真要查的时候一眼就看得出是哪一档。 */
+    if (!mr_transport_link_ready())
+    {
+        health_report_ip(HEALTH_NETWORK, HEALTH_FAIL, "断开了", live_addr);
+    }
+    else
+    {
+        health_report_ip(HEALTH_NETWORK, HEALTH_OK, NULL, live_addr);
+    }
+    /* 上位机：还没听见过它，所以是"检查中"。地址是默认值，收到第一个控制包之后
+     * 会换成真实来源（见 mr_ctrl_receive）。"检查中"不算问题，不会弹自检页。 */
+    health_report_ip(HEALTH_SERVER, HEALTH_PENDING, NULL, (uint32_t) g_pc_address);
     return NX_SUCCESS;
 }
 
@@ -562,7 +580,22 @@ UINT mr_ctrl_receive(NX_PACKET ** pp_packet, ULONG wait_option)
         if (NX_SUCCESS == nx_udp_source_extract(*pp_packet, &source_ip, &source_port))
         {
             /* 学习上位机地址：默认值只在第一次收到包之前有效。 */
-            g_pc_address = source_ip;
+            if (g_pc_address != source_ip)
+            {
+                g_pc_address = source_ip;
+                /* 只在地址变了才报，不然每个控制包都要进一次临界区。 */
+                health_report_ip(HEALTH_SERVER, HEALTH_OK, NULL, (uint32_t) source_ip);
+            }
+            else if (!g_ctrl_heard)
+            {
+                /* 上位机的地址正好等于默认值：第一次听见它，状态要从"检查中"
+                 * 翻成"正常"，但地址没变，上面那条判断不成立。 */
+                health_report_ip(HEALTH_SERVER, HEALTH_OK, NULL, (uint32_t) source_ip);
+            }
+            else
+            {
+                /* 老地址，什么都不用做。 */
+            }
         }
         /* 记下最后一次听到上位机的时间。视频发送靠它决定要不要推流 —— 见
          * mr_transport_pc_listening()。 */
@@ -602,6 +635,35 @@ void mr_transport_dump_stats(void)
               (unsigned long) ip_tx, (unsigned long) ip_rx, (unsigned long) ip_tx_drop,
               (unsigned long) pool_free, (unsigned long) pool_total,
               (unsigned long) pool_empty);
+
+    /* 顺手把"内存"和"网络"两行刷新到自检页。
+     *
+     * 内存看的是 NetX 那个 56 个包的缓冲池：它和视频共用，一旦空过
+     * （pool_empty > 0）就说明有包是**在应用层之下**丢的 —— 第十三轮下发舵机
+     * 帧时 10800 条只到 123 条，就是这么发现的。屏幕上那一行是这个数唯一的
+     * 出口（RTT 要接调试器）。 */
+    if (pool_empty > 0U)
+    {
+        health_report(HEALTH_MEMORY, HEALTH_WARN, "存不下");
+    }
+    else
+    {
+        health_report(HEALTH_MEMORY, HEALTH_OK, NULL);
+    }
+
+    /* 链路可能在跑起来之后才掉/才回来，自检页那行得跟上（没有触摸的机器会一直
+     * 停在自检页上，见 health_page_show_static）。 */
+    ULONG live_addr = 0U;
+    ULONG live_mask = 0U;
+    (void) nx_ip_address_get(&g_mr_ip, &live_addr, &live_mask);
+    if (!mr_transport_link_ready())
+    {
+        health_report_ip(HEALTH_NETWORK, HEALTH_FAIL, "断开了", (uint32_t) live_addr);
+    }
+    else
+    {
+        health_report_ip(HEALTH_NETWORK, HEALTH_OK, NULL, (uint32_t) live_addr);
+    }
 }
 
 UINT mr_ctrl_set_receive_notify(VOID (* notify)(NX_UDP_SOCKET *))

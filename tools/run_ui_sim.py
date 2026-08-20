@@ -153,12 +153,18 @@ def check_glyph_coverage() -> int:
     missing: dict[str, set[str]] = {}
 
     scanned = [SRC / s for s in GAME_SOURCES] + [SRC / "games.h", SRC / "game_ui.h"]
+    # 界面之外还有几个文件会往屏幕上写字：自检页那些"没有应答""断开了"是别的模块
+    # health_report() 进去的。漏掉它们的话，缺字要等到板子真出故障那一刻才暴露
+    # —— 那是最不该再多一个问题的时候。
+    scanned += [SRC / "mr_transport.c", SRC / "motion.c", SRC / "app_face_ui.c"]
     for path in scanned:
         text = path.read_text(encoding="utf-8")
         # 去掉注释：注释里的字不会画到屏幕上，全收进来会逼着字库塞几百个没用的字。
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
         text = re.sub(r"//[^\n]*", "", text)
+        # 日志同理：GAME_LOG 走 stdout、APP_PRINT 走 RTT，都不上屏。
         text = strip_calls(text, "GAME_LOG")
+        text = strip_calls(text, "APP_PRINT")
         for literal in STRING_LITERAL.findall(text):
             for ch in CJK.findall(literal):
                 if ch not in table:

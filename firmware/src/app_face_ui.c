@@ -87,7 +87,10 @@ fsp_err_t app_face_ui_run(void)
     if (FSP_SUCCESS != err)
     {
         APP_PRINT("FACE: SPI/I2C 打开失败 0x%x\r\n", err);
-        health_report(HEALTH_DISPLAY, HEALTH_FAIL, "总线打不开");
+        /* 「总」不在字模表里（tools/run_ui_sim.py 的字表检查抓到的）。这一行其实
+         * 永远显示不出来 —— 总线都打不开，屏幕根本亮不了 —— 但留个表里有的词，
+         * 免得以后有人把它挪到别处。 */
+        health_report(HEALTH_DISPLAY, HEALTH_FAIL, "打不开");
         return err;
     }
 

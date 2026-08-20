@@ -3,6 +3,7 @@
 #include "mr_ctrl.h"
 #include "mr_protocol.h"
 #include "common_utils.h"
+#include "health.h"
 #include "tx_api.h"
 #include <string.h>
 
@@ -240,6 +241,23 @@ static void motion_thread_entry(ULONG input)
                   (unsigned long) g_servo_rx_bytes,
                   (unsigned long) g_servo_rx_frames,
                   (unsigned long) g_servo_read_timeouts);
+
+        /* 同一批数，翻成开机自检页上的一行 —— 上面那三种情况屏幕上也要分得开，
+         * 拿着板子的人不一定接着调试器。 */
+        if (0U != g_servo_rx_frames)
+        {
+            health_report(HEALTH_SERVO, HEALTH_OK, NULL);
+        }
+        else if (0U == g_servo_rx_bytes)
+        {
+            /* 只发不收：TX/RX 接反、没共地，或者驱动板没上电。 */
+            health_report(HEALTH_SERVO, HEALTH_WARN, "没有应答");
+        }
+        else
+        {
+            /* 收到字节但组不成帧：波特率不对，或者线上有干扰。 */
+            health_report(HEALTH_SERVO, HEALTH_WARN, "检查接线");
+        }
     }
 }
 
