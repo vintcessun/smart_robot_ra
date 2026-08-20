@@ -18,3 +18,7 @@ server/vision/weights/
 
 # e2 studio 无界面构建用的临时工作区
 .e2ws*/
+
+# PC 端界面模拟器的产物（可执行文件和截图，随时能重新生成）
+sim/build/
+sim/out/

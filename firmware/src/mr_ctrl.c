@@ -3,7 +3,8 @@
 #include "mr_transport.h"
 #include "mr_video.h"
 #include "audio_service.h"
-#include "app_face_ui.h"
+#include "attention.h"
+#include "faces_gen.h"
 #include "motion.h"
 #include "common_utils.h"
 #include "tx_api.h"
@@ -201,17 +202,30 @@ static void dispatch(uint8_t const * p_payload, uint32_t len)
             }
             break;
 
+        /* 说话状态同时给两个人看：音频那边拿它做回声抑制，屏幕那边拿它把游戏
+         * 暂停下来、整屏换成机器人的表情（见 games.h 的 ctx_gate）。 */
         case MR_CMD_SPEAKING:
-            audio_set_speaking((arg_len >= 1U) && (0U != args[0]));
+        {
+            bool const speaking = (arg_len >= 1U) && (0U != args[0]);
+            audio_set_speaking(speaking);
+            attention_set_speaking(speaking);
             break;
+        }
 
-        /* 表情：只登记下标，绘制在 UI 线程里做（LCD 只能有一个使用者，
-         * 见 app_face_ui.h）。下标越界就当没收到，不回错误 —— 上位机的下行
-         * 是单向的，回错误它也不看。 */
+        /* 表情：只登记下标，绘制在 UI 线程里做（LCD 只能有一个使用者，见
+         * game_port_ra8p1.c 顶上那段）。下标越界就当没收到，不回错误 ——
+         * 上位机的下行是单向的，回错误它也不看。
+         *
+         * 注意表情**只在模型说话的时候满屏显示**（ctx_gate）。不说话的时候屏幕
+         * 上是游戏菜单/游戏，这条命令只是把下标记下来，等下一句话开口时用。 */
         case MR_CMD_FACE:
             if (arg_len >= 1U)
             {
-                if (!ui_face_set(args[0]))
+                if (args[0] < FACE_COUNT)
+                {
+                    attention_set_face(args[0]);
+                }
+                else
                 {
                     APP_PRINT("MR ctrl: FACE %u 越界（一共 %u 个）\r\n",
                               (unsigned) args[0], (unsigned) FACE_COUNT);
@@ -219,8 +233,14 @@ static void dispatch(uint8_t const * p_payload, uint32_t len)
             }
             break;
 
+        /* 开小游戏。0..3 是四个游戏，0xFF(MR_GAME_MENU) 是回菜单。
+         * 正在玩别的游戏时它会先退出去，再开这一个 —— 那条路在 games.c。 */
         case MR_CMD_GAME:
-            APP_PRINT("MR ctrl: GAME %u (本版不渲染)\r\n", (unsigned) ((arg_len >= 1U) ? args[0] : 0U));
+            if (arg_len >= 1U)
+            {
+                attention_request_game(args[0]);
+                APP_PRINT("MR ctrl: GAME %u\r\n", (unsigned) args[0]);
+            }
             break;
 
         case MR_CMD_SERVO:
