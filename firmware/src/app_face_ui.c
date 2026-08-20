@@ -121,7 +121,16 @@ fsp_err_t app_face_ui_run(void)
     health_report(HEALTH_TOUCH, touch_ok ? HEALTH_OK : HEALTH_FAIL,
                   touch_ok ? NULL : "没有响应");
 
+    /* 先画满一屏再点背光。
+     *
+     * lcd_st7796_init() 末尾就把背光打开了，而这时候面板 RAM 里是上电时的随机
+     * 内容 —— 一屏花点亮着，直到下面第一次填色盖掉它。480x320 走 8.93 MHz 的
+     * SPI 要 275 ms，那是**肉眼完全看得见**的一段花屏。参考工程为此专门把点背光
+     * 挪到画完开机图之后，这里同理，只是我们要让彩条也被看见，所以是"画完彩条
+     * 再点"而不是"画完开机图再点"。 */
+    (void) lcd_set_backlight(false);
     draw_boot_bars();
+    (void) lcd_set_backlight(true);
     port_sleep_ms(BOOT_BARS_MS);
 
     /* startup 图是屏幕链路的自检：字正着念得出来就说明整条路都对。 */

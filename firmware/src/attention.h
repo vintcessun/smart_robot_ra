@@ -59,8 +59,5 @@ bool attention_game_pending(void);
  * *p_index 可能是 ATTENTION_NO_GAME，那表示"回菜单"。 */
 bool attention_take_game_request(uint8_t * p_index);
 
-/* 状态的一个总版本号。UI 线程拿它判断"我等着的这段时间里有没有事发生"，
- * 不用逐个比较三个状态。 */
-uint32_t attention_generation(void);
 
 #endif /* ATTENTION_H */

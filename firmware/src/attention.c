@@ -18,26 +18,15 @@ static volatile uint32_t s_game_taken;
 /* 控制线程私有的序号发生器。 */
 static uint32_t s_game_seq;
 
-/* 任何一个状态变了就 +1。写者只有控制线程。 */
-static volatile uint32_t s_generation;
 
 void attention_set_speaking(bool speaking)
 {
-    uint32_t const value = speaking ? 1U : 0U;
-    if (s_speaking != value)
-    {
-        s_speaking = value;
-        s_generation++;
-    }
+    s_speaking = speaking ? 1U : 0U;
 }
 
 void attention_set_face(uint8_t index)
 {
-    if (s_face != (uint32_t) index)
-    {
-        s_face = (uint32_t) index;
-        s_generation++;
-    }
+    s_face = (uint32_t) index;
 }
 
 void attention_request_game(uint8_t index)
@@ -47,7 +36,6 @@ void attention_request_game(uint8_t index)
      * 而 UI 线程每 10 ms 就取一次。 */
     s_game_seq     = (s_game_seq + 1U) & 0x00FFFFFFU;
     s_game_request = (s_game_seq << 8) | (uint32_t) index;
-    s_generation++;
 }
 
 bool attention_is_speaking(void)
@@ -77,7 +65,3 @@ bool attention_take_game_request(uint8_t * p_index)
     return true;
 }
 
-uint32_t attention_generation(void)
-{
-    return s_generation;
-}

@@ -58,9 +58,11 @@ def resolve(token: str) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="给板子发 CMD_GAME 开小游戏")
     ap.add_argument("game", nargs="?", help="游戏下标 / 名字 / menu")
-    ap.add_argument("--board", default="10.142.195.54",
-                    help="板子 IP。板子和 PC 不在同一个可路由网段时填 255.255.255.255，"
-                         "并用 --from 指定从哪块网卡出去")
+    ap.add_argument("--board", default="255.255.255.255",
+                    help="板子 IP。默认是广播 —— 板子的地址会变（DHCP 拿到什么是什么，"
+                         "拿不到才退到静态），写死一个下次多半就是错的，而错的地址"
+                         "**不会报错**，只是石沉大海。知道确切地址就填（先跑 "
+                         "tools/find_board.py），PC 默认路由不通到板子那一侧时还要 --from")
     ap.add_argument("--from", dest="src", default="0.0.0.0",
                     help="控制包从哪个本机地址发出去。PC 默认路由走 WiFi、板子却在"
                          "有线口上时必须指定，否则包从 WiFi 出去，板子收不到")
