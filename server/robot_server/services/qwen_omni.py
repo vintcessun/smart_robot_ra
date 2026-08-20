@@ -57,8 +57,9 @@ class QwenOmniRealtime(FrameProcessor):
         self._connected = asyncio.Event()
         self._assistant_text = ""
         self._audio_chunks = 0
-        self._audio_sent = False  # 这一轮送过音频没有（部署约束），见 _send_image
-        self._image_gate_resets = 0
+        self._audio_sent = False  # 送过音频没有；只用来决定那行"恢复发送"要不要打
+        #: 等着贴在下一块音频后面发出去的画面帧，见 _flush_pending_image。
+        self._pending_image: Optional[bytes] = None
         self._image_resume_logged = False
         self._image_skipped = 0
         self._images_sent = 0
@@ -199,6 +200,7 @@ class QwenOmniRealtime(FrameProcessor):
     async def _teardown_ws(self) -> None:
         self._connected.clear()
         self._audio_sent = False  # 重连后重新等音频再送图
+        self._pending_image = None  # 断开时挂着的那一帧作废，别带到新会话里
         if self._recv_task is not None:
             self._recv_task.cancel()
             self._recv_task = None
@@ -271,30 +273,48 @@ class QwenOmniRealtime(FrameProcessor):
         )
         if not self._audio_sent:
             self._audio_sent = True
-            # 只在**第一次**报一行。轮次边界也会清这个标志（见 _reset_image_gate），
-            # 每轮都报一遍就成刷屏了 —— 之后看 qwen.image_gate_resets 那个状态。
+            # 只在**第一次**报一行，之后看 qwen.images_sent 那个状态。
             if self._image_skipped and not self._image_resume_logged:
                 self._image_resume_logged = True
                 self._bus.log(
                     "info", "qwen", f"音频已开始，画面帧恢复发送（此前跳过 {self._image_skipped} 帧）"
                 )
+        # 紧跟着把挂起的画面帧发出去 —— 顺序必须是 [音频][图像]，理由见那个函数。
+        await self._flush_pending_image()
 
     async def _send_image(self, jpeg: bytes) -> None:
+        """画面帧**不直接发**，挂起来等下一块音频，见 _flush_pending_image。"""
         if not self._connected.is_set() or not jpeg:
             return
-        # 部署约束：缓冲区里必须先有音频，否则服务端报
-        # "Error append image before append audio"。
-        #
-        # 这个约束是**按轮次**的，不是一辈子只要有过一次就行：server_vad 每检出一
-        # 段人声就把输入缓冲提交并清空，下一轮又是空的。所以 `_audio_sent` 在每个
-        # 轮次边界会被清掉（见 _on_event），这里就重新等一帧音频。
-        #
-        # 2026-08-21 第一次真接上摄像头才暴露：在那之前板子的视频从来没进过服务端
-        # （上位机没发保活，板子就不推流），一帧图都没送过，自然也报不出这个错。
-        # 现在音频是连续的（16k、20 ms 一块），所以每轮最多跳掉一帧 1 fps 的画面。
-        if not self._audio_sent:
+        if self._pending_image is not None:
+            # 上一帧还没等到音频就被新的顶掉了。音频是 50 块/秒、画面 1 帧/秒，
+            # 正常永远不会发生；真发生了说明音频那条路断了。
             self._image_skipped += 1
             self._bus.status("camera.skipped_no_audio", self._image_skipped)
+        self._pending_image = jpeg
+
+    async def _flush_pending_image(self) -> None:
+        """紧跟在一块音频后面把挂起的画面帧发出去。
+
+        # 为什么非得贴着音频发
+
+        部署约束：缓冲区里必须先有音频，否则服务端报
+        "Error append image before append audio"。而这个约束是**按轮次**的 ——
+        server_vad 每检出一段人声就把输入缓冲提交并清空，下一轮又是空的。
+
+        第一版的修法是"轮次边界把 `_audio_sent` 清掉，等下一块音频再放行"。方向
+        对，但**没堵死**：服务端是先提交、再把 speech_stopped 发给我们，中间隔着
+        一个网络来回。那段时间里按自己节奏发出去的图，照样落进刚清空的缓冲。实测
+        就是这样：连着快速对话时每十来轮还会漏一次
+        （03:57:39 / :42 / :43 那种三秒一轮的节奏）。
+
+        贴着音频发就没有这个窗口了：同一条 WebSocket 上顺序是保证的，
+        [音频][图像] 之间插不进别的东西，服务端处理到图像时缓冲里必然刚有音频。
+
+        代价是画面帧最多晚 20 ms（音频 16k、20 ms 一块），可以忽略。
+        """
+        jpeg, self._pending_image = self._pending_image, None
+        if jpeg is None:
             return
         await self._send(
             {"type": "input_image_buffer.append", "image": base64.b64encode(jpeg).decode("ascii")}
@@ -384,29 +404,12 @@ class QwenOmniRealtime(FrameProcessor):
                 self._quiet_until = 0.0
         elif t == "input_audio_buffer.speech_stopped":
             self._bus.status("qwen.state", "thinking")
-            self._reset_image_gate("speech_stopped")
             await self.push_frame(StopInterruptionFrame())
-        elif t in ("input_audio_buffer.committed", "input_audio_buffer.cleared"):
-            # 输入缓冲被提交/清空 —— 下一轮又是空的，图像要重新排在音频后面。
-            self._reset_image_gate(t.rsplit(".", 1)[-1])
         elif t == "session.created":
             self._bus.log("info", "qwen", "会话已建立")
         elif t == "error":
             err = evt.get("error", {})
             self._bus.log("error", "qwen", f"服务端错误：{err.get('message', err)}")
-
-    def _reset_image_gate(self, why: str) -> None:
-        """轮次边界：让下一帧画面重新等一帧音频。
-
-        清的只是"这一轮送过音频没有"，不影响已经送出去的东西。音频是连续的，所以
-        代价至多是跳掉一帧；换来的是不再刷
-        「服务端错误：Error append image before append audio」。
-        """
-        if self._audio_sent:
-            self._audio_sent = False
-            self._image_gate_resets += 1
-            self._bus.status("qwen.image_gate_resets", self._image_gate_resets)
-            self._bus.status("qwen.image_gate_last", why)
 
     async def _plan_tools(self, user_text: str) -> None:
         """把用户这句话交给工具规划器；命中则执行相应机器人动作。"""
