@@ -793,16 +793,21 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] = {
         .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_BUS)
     },
     
-    {
-        .pin = BSP_IO_PORT_13_PIN_02,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)
-    },
-    
-    {
-        .pin = BSP_IO_PORT_13_PIN_03,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)
-    },
-    
+    /* PD02/PD03 已经**不再配置**（EK 模板里它们是 SCI8 的 TXD8/RXD8）。
+     *
+     * 这两个脚在 ra_cfg.txt 里的板级名字是 `VCOMM_TXD_TO_EXT` / `VCOMM_RXD_FROM_EXT`
+     * —— 板载 J-Link OB 的**虚拟串口（VCOM）**，走的正是 SCI8。
+     *
+     * 舵机总线现在占 SCI8（TXD8=P805 / RXD8=P806），两边不能并存：留着 PD02/PD03
+     * 的话，P805 和 PD02 会同时被选成 TXD8、P806 和 PD03 同时被选成 RXD8。输出信号
+     * 被两个焊盘一起驱动，输入信号则是两个焊盘一起灌进同一个接收器 —— 编译烧录都
+     * 不报错，现象却是"上位机往 VCOM 敲一个字节就把舵机总线搞乱"。
+     *
+     * 代价是板子的 USB 虚拟串口没了。本工程用不到它：所有日志走 SEGGER RTT
+     * （tools/rtt.ps1），从来没用过 VCOM。
+     *
+     * 这类冲突用 `python tools/check_pin_conflicts.py` 查，别靠人眼。 */
+
     {
         .pin = BSP_IO_PORT_13_PIN_07,
         .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_USB_HS)
