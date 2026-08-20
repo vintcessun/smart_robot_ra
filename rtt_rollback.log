@@ -1,0 +1,126 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+[VBUS] P407 低 300ms -> 高；USBHS 摄像头已重新上电
+SERVO: 总线就绪 SCI6 115200 8N1（TXD6=P908 / RXD6=P909）
+DP83848 early GPIO-MDIO restart=0 ID=FFFF:FFFF BMSR=0000 RBR=0000
+NetX Ethernet command=19 status=0x0
+NetX Ethernet command=1 status=0x0
+NetX Ethernet command=2 status=0x0
+DHCP create=0x0
+DHCP packet_pool_set=0x0
+DHCP start=0x0，最多等 40 秒
+
+ RA USBX Host UVC Initialization Completed 
+
+ CPKHMI-RA8P1 USBX Host UVC: USB 2.0 HIGH-SPEED controller selected
+
+ USB Camera Device is Connect 
+
+ra_usbx_host_uvc_camera_entry 283
+
+ Get usb camera configurations and Send to Video App 
+UVC descriptors: formats=2
+ fmt1 st=0 subtype=6 frames=7
+  frame1 st=0 1920x1080 def=333333 type=1 first=333333
+  frame2 st=0 1280x720 def=166666 type=1 first=166666
+  frame3 st=0 1280x1024 def=333333 type=1 first=333333
+  frame4 st=0 640x480 def=83263 type=1 first=83263
+  frame5 st=0 800x600 def=166666 type=1 first=166666
+  frame6 st=0 1024x768 def=333333 type=1 first=333333
+  frame7 st=0 320x240 def=82987 type=1 first=82987
+ fmt2 st=0 subtype=4 frames=7
+
+ video parameters:
+ Desired_format = 6.
+ Resolution X = 320.
+ Resolution Y = 240. 
+ Frame interval = 82987. 
+
+ Max Pay load Get: 3072
+Video Streaming Started, negotiated payload=3072...
+ 
+ra_usbx_host_uvc_camera_entry 289
+
+ra_usbx_host_uvc_camera_entry 295
+FACE: 就绪，480x320，共 22 个表情，点屏幕切下一个
+FACE: -> 19 (smile)
+DHCP 等待中 5s… link=1
+UVC-HS MJPEG: 799 KB/s, 32 fps, 320x240, last=25573 bytes, dropped=7
+DHCP 等待中 10s… link=1
+UVC-HS MJPEG: 823 KB/s, 33 fps, 320x240, last=25555 bytes, dropped=7
+DHCP 等待中 15s… link=1
+UVC-HS MJPEG: 822 KB/s, 33 fps, 320x240, last=25496 bytes, dropped=7
+DHCP 等待中 20s… link=1
+UVC-HS MJPEG: 821 KB/s, 33 fps, 320x240, last=25574 bytes, dropped=7
+DHCP 等待中 25s… link=1
+UVC-HS MJPEG: 825 KB/s, 33 fps, 320x240, last=25450 bytes, dropped=7
+DHCP 等待中 30s… link=1
+DHCP 等待中 35s… link=1
+DHCP 等待中 40s… link=1
+MR video sent=0 failed=0 skipped=3072 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=220 | pool 41/56 empty=0
+MR video sent=0 failed=0 skipped=3105 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=220 | pool 41/56 empty=0
+MR video sent=0 failed=0 skipped=3138 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=220 | pool 40/56 empty=0
+MR video sent=0 failed=0 skipped=3172 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=220 | pool 40/56 empty=0
+UVC-HS MJPEG: 822 KB/s, 32 fps, 320x240, last=25601 bytes, dropped=8
+MR video sent=0 failed=0 skipped=3205 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=220 | pool 40/56 empty=0
+MR video sent=0 failed=0 skipped=3238 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=220 | pool 40/56 empty=0
+MR video sent=0 failed=0 skipped=3272 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 44/56 empty=0
+MR video sent=0 failed=0 skipped=3305 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 43/56 empty=0
+MR video sent=0 failed=0 skipped=3338 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 43/56 empty=0
+UVC-HS MJPEG: 831 KB/s, 33 fps, 320x240, last=25700 bytes, dropped=8
+MR video sent=0 failed=0 skipped=3372 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 43/56 empty=0
+MR video sent=0 failed=0 skipped=3405 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 43/56 empty=0
+MR video sent=0 failed=0 skipped=3438 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 43/56 empty=0
+MR video sent=0 failed=0 skipped=3472 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 42/56 empty=0
+MR video sent=0 failed=0 skipped=3505 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 42/56 empty=0
+UVC-HS MJPEG: 825 KB/s, 33 fps, 320x240, last=25565 bytes, dropped=8
+MR video sent=0 failed=0 skipped=3538 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 42/56 empty=0
+MR video sent=0 failed=0 skipped=3572 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 42/56 empty=0
+MR video sent=0 failed=0 skipped=3605 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 42/56 empty=0
+MR video sent=0 failed=0 skipped=3638 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 41/56 empty=0
+MR video sent=0 failed=0 skipped=3672 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 41/56 empty=0
+UVC-HS MJPEG: 825 KB/s, 33 fps, 320x240, last=25703 bytes, dropped=8
+MR video sent=0 failed=0 skipped=3705 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 41/56 empty=0
+MR video sent=0 failed=0 skipped=3738 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 41/56 empty=0
+MR video sent=0 failed=0 skipped=3772 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 41/56 empty=0
+MR video sent=0 failed=0 skipped=3806 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 40/56 empty=0
+MR video sent=0 failed=0 skipped=3839 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 40/56 empty=0
+UVC-HS MJPEG: 825 KB/s, 33 fps, 320x240, last=25638 bytes, dropped=8
+MR video sent=0 failed=0 skipped=3872 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 40/56 empty=0
+MR video sent=0 failed=0 skipped=3906 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=224 | pool 40/56 empty=0
+MR video sent=0 failed=0 skipped=3939 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=228 | pool 44/56 empty=0
+MR ctrl: rx=0 dropped=0 unknown=0
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=228 | pool 43/56 empty=0
+MR video sent=0 failed=0 skipped=3972 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=228 | pool 43/56 empty=0
+MR video sent=0 failed=0 skipped=4006 oversize=0 bridge_drop=2247 div=1
+NETX  video_tx=0(0B) audio_tx=0 | ip_tx=10 ip_rx=0 tx_drop=228 | pool 43/56 empty=0
+UVC-HS MJPEG: 825 KB/s, 33 fps, 320x240, last=25513 bytes, dropped=8
