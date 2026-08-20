@@ -1,0 +1,30 @@
+SEGGER J-Link V7.96h - Real time terminal output
+SEGGER J-Link (unknown) V1.0, SN=1087418902
+Process: JLink.exe
+[VBUS] P407 低 300ms -> 高；USBHS 摄像头已重新上电
+SERVO: 总线就绪 SCI8 115200 8N1（TXD8=P805 / RXD8=P806）
+SERVO扫描: id 1..30，共 20 轮，SCI8 115200 8N1。盯着 BusLinker 的灯看。
+
+ RA USBX Host UVC Initialization Completed 
+
+ CPKHMI-RA8P1 USBX Host UVC: USB 2.0 HIGH-SPEED controller selected
+SERVO扫描: 第 1/20 轮 在线 0 个 | tx=30 tx_err=0 rx_bytes=67 rx_frames=0 timeout=30
+FACE: GT911 没有应答 0x14 —— 只显示不触摸
+SERVO扫描: 第 2/20 轮 在线 0 个 | tx=60 tx_err=0 rx_bytes=132 rx_frames=0 timeout=60
+SERVO扫描: 第 3/20 轮 在线 0 个 | tx=90 tx_err=0 rx_bytes=197 rx_frames=0 timeout=90
+SERVO扫描: 第 4/20 轮 在线 0 个 | tx=120 tx_err=0 rx_bytes=262 rx_frames=0 timeout=120
+SERVO扫描: 第 5/20 轮 在线 0 个 | tx=150 tx_err=0 rx_bytes=327 rx_frames=0 timeout=150
+SERVO扫描: 第 6/20 轮 在线 0 个 | tx=180 tx_err=0 rx_bytes=392 rx_frames=0 timeout=180
+FACE: 就绪，480x320，共 22 个表情（触摸不可用）
+FACE: -> 19 (smile)
+SERVO扫描: 第 7/20 轮 在线 0 个 | tx=210 tx_err=0 rx_bytes=457 rx_frames=0 timeout=210
+SERVO扫描: 第 8/20 轮 在线 0 个 | tx=240 tx_err=0 rx_bytes=522 rx_frames=0 timeout=240
+SERVO扫描: 第 9/20 轮 在线 0 个 | tx=270 tx_err=0 rx_bytes=587 rx_frames=0 timeout=270
+SERVO扫描: 第 10/20 轮 在线 0 个 | tx=300 tx_err=0 rx_bytes=652 rx_frames=0 timeout=300
+SERVO扫描: 第 11/20 轮 在线 0 个 | tx=330 tx_err=0 rx_bytes=717 rx_frames=0 timeout=330
+SERVO扫描: 第 12/20 轮 在线 0 个 | tx=360 tx_err=0 rx_bytes=782 rx_frames=0 timeout=360
+SERVO扫描: 第 13/20 轮 在线 0 个 | tx=390 tx_err=0 rx_bytes=847 rx_frames=0 timeout=390
+SERVO扫描: 第 14/20 轮 在线 0 个 | tx=420 tx_err=0 rx_bytes=912 rx_frames=0 timeout=420
+SERVO扫描: 第 15/20 轮 在线 0 个 | tx=450 tx_err=0 rx_bytes=977 rx_frames=0 timeout=450
+SERVO扫描: 第 16/20 轮 在线 0 个 | tx=480 tx_err=0 rx_bytes=1042 rx_frames=0 timeout=480
+NetX Ethernet command=19 status=0x0

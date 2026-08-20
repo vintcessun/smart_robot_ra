@@ -102,6 +102,15 @@ uint32_t servo_accumulator_push(servo_accumulator_t * p_acc, uint8_t byte);
 
 /* ------------------------------------------------------------------ 总线 */
 
+/* 总线扫描：往 first_id..last_id 逐个发"读位置"请求，谁答话就算在线。
+ *
+ * 这是接上硬件那天的第一条命令，也是网络不通时唯一能判断舵机这一侧通没通的
+ * 办法。跑 rounds 轮是为了让人**用眼睛**看：一轮 30 个 id 只要半秒多，
+ * 盯不住 BusLinker 的灯；多跑几轮就是持续的闪。
+ *
+ * 返回最后一轮答话的个数。自己会调 servo_bus_init()，不用先开总线。 */
+uint32_t servo_bus_scan(uint8_t first_id, uint8_t last_id, uint32_t rounds);
+
 /* 打开 SCI8，按当前 PCLK 现算 115200 的分频。可以重复调用。 */
 fsp_err_t servo_bus_init(void);
 

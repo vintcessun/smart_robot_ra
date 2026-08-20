@@ -432,3 +432,49 @@ bool servo_read_temperature(uint8_t id, uint8_t * p_celsius)
     *p_celsius = data[0];
     return true;
 }
+
+/* ------------------------------------------------------------------ 扫描 */
+
+uint32_t servo_bus_scan(uint8_t first_id, uint8_t last_id, uint32_t rounds)
+{
+    fsp_err_t const open_err = servo_bus_init();
+    if (FSP_SUCCESS != open_err)
+    {
+        APP_PRINT("SERVO扫描: 总线打不开 0x%x\r\n", open_err);
+        return 0U;
+    }
+
+    APP_PRINT("SERVO扫描: id %u..%u，共 %lu 轮，SCI8 115200 8N1。"
+              "盯着 BusLinker 的灯看。\r\n",
+              (unsigned) first_id, (unsigned) last_id, (unsigned long) rounds);
+
+    uint32_t found = 0U;
+    for (uint32_t r = 0U; r < rounds; r++)
+    {
+        found = 0U;
+        for (uint32_t id = first_id; id <= last_id; id++)
+        {
+            uint16_t units = 0U;
+            if (servo_read_position((uint8_t) id, &units))
+            {
+                found++;
+                APP_PRINT("SERVO扫描:   id=%lu 在线，位置 %u\r\n",
+                          (unsigned long) id, (unsigned) units);
+            }
+        }
+        APP_PRINT("SERVO扫描: 第 %lu/%lu 轮 在线 %lu 个 | tx=%lu tx_err=%lu "
+                  "rx_bytes=%lu rx_frames=%lu timeout=%lu\r\n",
+                  (unsigned long) (r + 1U), (unsigned long) rounds,
+                  (unsigned long) found,
+                  (unsigned long) g_servo_tx_packets, (unsigned long) g_servo_tx_errors,
+                  (unsigned long) g_servo_rx_bytes, (unsigned long) g_servo_rx_frames,
+                  (unsigned long) g_servo_read_timeouts);
+    }
+
+    /* 判据写在这里，免得看日志的人还要回头翻文档。 */
+    APP_PRINT("SERVO扫描: 结束。tx 涨且 tx_err=0 = 帧发出去了；"
+              "灯不闪就是接线(TX应接P805)或BusLinker没供电。"
+              "rx_bytes 涨 = RX(P806)也通了（可能是半双工回环）。"
+              "在线个数>0 才算真有舵机答话。\r\n");
+    return found;
+}

@@ -9,6 +9,7 @@
 #include "audio_service.h"
 #include "ui_thread_entry.h"
 #include "motion.h"
+#include "servo_bus.h"
 #include "board_selftest.h"
 
 
@@ -133,6 +134,28 @@ void user_thread_entry(void)
     {
         APP_PRINT("Motion thread start failed: 0x%x\r\n", err);
     }
+
+    /* 开机扫一遍舵机总线。
+     *
+     * **必须在 mr_transport_init() 之前、而且在本线程里同步跑完。** 原因是实测出来的：
+     * 网线没插（更准确说是 DP83848 模块没有 50 MHz 参考时钟）时，NetX 起来之后
+     * rmac_do_link() -> r_layer3_switch_update_etha_operation_mode() 会卡在
+     * `FSP_HARDWARE_REGISTER_WAIT(EAMS_b.OPS, mode)` 这个**没有超时**的硬件等待上
+     * （r_layer3_switch.c:1699）。那段代码跑在 NetX IP 线程、优先级 2，会把整块板
+     * 压死 —— 优先级 16 的舵机线程一次都轮不到。
+     *
+     * 第一版把扫描放在舵机线程里，现象就是只打出"开始"那一行然后再无输出；
+     * J-Link 挂起连采三次，PC 都在 0x02022476~0x0202247C 之间打转、SP/LR 不变。
+     * 放到网络前面同步跑完，就跟以太网通不通彻底无关了。
+     *
+     * 关掉：SERVO_BOOT_SCAN 改成 0。接上舵机正式干活之前应该关掉 ——
+     * 它每轮会占住总线约 0.6 秒。 */
+#ifndef SERVO_BOOT_SCAN
+ #define SERVO_BOOT_SCAN (1)
+#endif
+#if SERVO_BOOT_SCAN
+    (void) servo_bus_scan(1U, 30U, 20U);
+#endif
 
     /* 网络必须最先起来：控制线程和音频线程都要往 socket 上发东西。 */
     UINT const net_status = mr_transport_init();

@@ -165,60 +165,6 @@ static void execute_read(motion_command_t const * p_cmd)
     mr_ctrl_send_servo_state(body, at);
 }
 
-/* 开机往舵机总线连续发包，好让人**用眼睛**确认 SCI8 在发。
- *
- * 为什么需要它：正常的下发路径是"上位机 -> udp/2233 -> motion 队列 -> 串口"，
- * 一旦以太网不通（这块板的杜邦线反复松，见 hardware-test-log 第十/十二轮），
- * 就一个字节都发不出去，也就没法判断舵机这一侧到底通没通。这个自检把网络整个
- * 绕开：板子一上电就自己发，BusLinker 收到数据它的灯会闪。
- *
- * **发的是 LED 控制包，不是动作包。** 广播地址 0xFE，命令 CMD_LED_CTRL：
- *   · 它是一条真实的 LX-16A 帧，长度/校验和/时序和动作包完全一样，
- *     所以"灯闪"就等于"总线上真的有正确的帧在跑"；
- *   · 但它**不产生任何机械动作**。哪天真接上舵机又忘了关这个开关，最坏也只是
- *     舵机自己的小灯闪一下，不会甩关节。用 move 广播就不是这样了。
- *
- * 关掉：把 SERVO_TX_SELFTEST 改成 0 重新烧一遍。 */
-#ifndef SERVO_TX_SELFTEST
- #define SERVO_TX_SELFTEST (1)
-#endif
-/* 发多久（秒）。每 100 ms 一包，20 秒 = 200 包，足够盯着灯看清楚了。 */
-#define SERVO_TX_SELFTEST_SECONDS (20U)
-
-#if SERVO_TX_SELFTEST
-static void servo_tx_selftest(void)
-{
-    uint32_t const packets = SERVO_TX_SELFTEST_SECONDS * 10U;
-
-    APP_PRINT("SERVO自检: 开始往总线连发 %lu 个包（广播 LED 控制，不产生动作），"
-              "约 %u 秒。盯着 BusLinker 的灯看。\r\n",
-              (unsigned long) packets, (unsigned) SERVO_TX_SELFTEST_SECONDS);
-
-    for (uint32_t i = 0U; i < packets; i++)
-    {
-        /* 亮灭交替，接了舵机的话它自己的灯也会跟着闪。 */
-        (void) servo_led_ctrl(SERVO_BROADCAST_ID, (0U == (i & 1U)));
-        tx_thread_sleep(100U * TX_TIMER_TICKS_PER_SECOND / 1000U);
-
-        if (0U == ((i + 1U) % 10U))     /* 每秒报一次 */
-        {
-            APP_PRINT("SERVO自检: %2lu/%lu 秒  tx=%lu tx_err=%lu rx_bytes=%lu rx_frames=%lu\r\n",
-                      (unsigned long) ((i + 1U) / 10U),
-                      (unsigned long) SERVO_TX_SELFTEST_SECONDS,
-                      (unsigned long) g_servo_tx_packets,
-                      (unsigned long) g_servo_tx_errors,
-                      (unsigned long) g_servo_rx_bytes,
-                      (unsigned long) g_servo_rx_frames);
-        }
-    }
-
-    APP_PRINT("SERVO自检: 结束。tx=%lu tx_err=%lu —— tx 涨到 %lu 而 tx_err=0 就说明"
-              "SCI8 把帧发出去了；灯不闪就是接线/供电的问题，不是固件。\r\n",
-              (unsigned long) g_servo_tx_packets, (unsigned long) g_servo_tx_errors,
-              (unsigned long) packets);
-}
-#endif
-
 static void motion_thread_entry(ULONG input)
 {
     FSP_PARAMETER_NOT_USED(input);
@@ -230,13 +176,6 @@ static void motion_thread_entry(ULONG input)
     {
         APP_PRINT("MOTION: 舵机总线打不开 0x%x —— 下发的动作会被丢掉\r\n", err);
     }
-
-#if SERVO_TX_SELFTEST
-    if (servo_bus_ready())
-    {
-        servo_tx_selftest();
-    }
-#endif
 
     for (;;)
     {
