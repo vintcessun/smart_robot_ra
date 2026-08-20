@@ -56,7 +56,12 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8005)
     ap.add_argument("--ctrl-port", type=int, default=2233)
     ap.add_argument("--board", help="板子地址（NAT 后面就填转接器的 WAN 地址）；"
-                                    "给了才会下发 CMD_PING 和降帧命令")
+                                    "给了才会下发 CMD_PING 和降帧命令。"
+                                    "板子和 PC 不在同一个可路由网段时填 255.255.255.255，"
+                                    "配合 --from 指定从哪块网卡出去")
+    ap.add_argument("--from", dest="src", default="0.0.0.0",
+                    help="控制包从哪个本机地址发出去。板子在有线口上、PC 默认路由却"
+                         "走 WiFi 时必须指定，否则 CMD_PING 从 WiFi 出去、板子收不到")
     ap.add_argument("--divider", type=int, default=3,
                     help="让板子每 N 帧发 1 帧。板子满速 ~93 fps，3 约等于 31 fps，"
                          "够看又省一大半带宽。要满帧率就给 1")
@@ -72,7 +77,9 @@ def main() -> int:
     sock.setblocking(False)
 
     ctrl = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    ctrl.bind(("0.0.0.0", args.ctrl_port))
+    if args.board and args.board.endswith(".255"):
+        ctrl.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    ctrl.bind((args.src, args.ctrl_port))
     dest = (args.board, args.ctrl_port) if args.board else None
 
     print(f"监听 udp/{args.port}（按 q 或 ESC 退出）")
