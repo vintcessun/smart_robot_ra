@@ -27,6 +27,7 @@ import asyncio
 import re
 import socket
 import sys
+import time
 from pathlib import Path
 
 from robot_server import boards, game_pause, tools
@@ -83,10 +84,26 @@ async def main() -> int:
     loop = asyncio.get_running_loop()
 
     async def recv(sock, timeout=1.0):
-        try:
-            return await asyncio.wait_for(loop.sock_recv(sock, 2048), timeout)
-        except asyncio.TimeoutError:
-            return None
+        """收一个包，**跳过保活 PING**。
+
+        保活是 2026-08-21 加的（MrRobotConnection._keepalive_loop）：板子在"最近
+        听到过上位机"之前一个视频包都不发，所以上位机每秒要发一个 CMD_PING。
+        那是背景流量，不是这个自检关心的命令 —— 不跳过的话下面每一条
+        "板子那边什么都没收到"都会被它顶掉。
+        """
+        end = time.monotonic() + timeout
+        while True:
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            try:
+                data = await asyncio.wait_for(loop.sock_recv(sock, 2048), left)
+            except asyncio.TimeoutError:
+                return None
+            decoded = mr.unpack(data)
+            if decoded and decoded[1] and decoded[1][0] == mr.CMD_PING:
+                continue
+            return data
 
     async def command_on(sock, timeout=1.0):
         """收一条控制命令，返回 (命令字, 参数)。"""

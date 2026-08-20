@@ -187,6 +187,22 @@ SCRIPT(s_back_to_menu) = {
     {3000U, SIM_SHOT, 0, 0, "23-back-to-menu"},
 };
 
+/* ---- 场景 10：游戏正开着的时候上位机叫开**另一个**游戏 ----------------
+ *
+ * 这一条是真板子上抓出来的：日志里 `MR ctrl: GAME 2` 收到了，却没有对应的
+ * `games: 进入 打地鼠` —— 因为三子棋那时候正挂在"等一次点击"上，而
+ * ctx_switch_requested() 是在拿到点击**之后**才查的。要孩子先碰一下屏幕，
+ * 上位机的命令才生效。
+ *
+ * 用三子棋起头是关键：打地鼠有计时器，本来就会定期醒来查一次，所以场景 7 那条
+ * 路一直是过的，把这个毛病盖住了。 */
+SCRIPT(s_switch_in_game) = {
+    {0U, SIM_GAME, 0, 0, NULL},          /* 三子棋（阻塞在等点击上） */
+    {900U, SIM_SHOT, 0, 0, "24-before-switch"},
+    {1200U, SIM_GAME, 1, 0, NULL},       /* 不碰屏幕，直接叫开记忆翻牌 */
+    {2400U, SIM_SHOT, 0, 0, "25-switched"},
+};
+
 int main(int argc, char ** argv)
 {
     if (argc > 1)
@@ -224,6 +240,13 @@ int main(int argc, char ** argv)
     (void) printf("场景 7：上位机叫回菜单\n");
     (void) sim_run(entry_games, s_back_to_menu, COUNT_OF(s_back_to_menu), 3400U);
     check(sim_pixel(5, 5) == (uint16_t) UI_HEADER_BG, "回到菜单了");
+
+    (void) printf("场景 10：游戏里切到另一个游戏（不碰屏幕）\n");
+    (void) sim_run(entry_games, s_switch_in_game, COUNT_OF(s_switch_in_game), 2600U);
+    /* 记忆翻牌的牌背是这个蓝。取牌 0 内部一点、避开 2 像素的边框和居中的"?"。
+     * 三子棋那一屏这个位置是米白的正文底色，混不了。 */
+    check(sim_pixel(MEM_CARD_X(0) - 33, MEM_CARD_Y(0) - 40) == (uint16_t) UI_RGB(84, 132, 190),
+          "上位机在游戏里叫开别的游戏，不用碰屏幕就切过去了");
 
     (void) printf("场景 8：开机自检页（有问题时才出现）\n");
     health_report(HEALTH_TOUCH, HEALTH_WARN, "没有响应");

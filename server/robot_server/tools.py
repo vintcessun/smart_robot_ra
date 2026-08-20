@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import Any, Dict, List
 
 from . import boards as _boards
@@ -22,6 +23,24 @@ from .transports import mr_protocol as _mr
 from . import robot_link as _link
 from . import sequences as _seq
 from .bus import EventBus
+
+def _servo_motion_enabled() -> bool:
+    """舵机动作总闸，见 config.py 的 servo_motion_enabled。
+
+    这里**每次调用都重读环境变量**，不缓存：这道闸是安全开关，改了要立刻生效，
+    不该等重启服务。读一次 os.environ 的代价相对于一次工具调用可以忽略。
+    """
+    raw = os.environ.get("SERVO_MOTION_ENABLED", "true").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+_SERVO_BLOCKED = {
+    "ok": False,
+    "error": "舵机动作被总闸挡住了（SERVO_MOTION_ENABLED=false）",
+    "message": "现在不能动关节。想动的话把 .env 里的 SERVO_MOTION_ENABLED 打开，"
+               "并且先确认舵机附近没有人、没有线缠着。",
+}
+
 
 # 工具核心定义（名称 -> 描述 + 参数 schema）
 _DEFS = {
@@ -404,6 +423,8 @@ async def dispatch(name: str, args: Dict[str, Any], bus: EventBus) -> Dict[str, 
                 "message": "演示已结束" if was_running else "本来就没有在演示"}
 
     if name == "set_joint_angle":
+        if not _servo_motion_enabled():
+            return dict(_SERVO_BLOCKED, id=args.get("id"), angle=args.get("angle"))
         try:
             jid = int(args.get("id"))
             angle = float(args.get("angle"))
@@ -436,6 +457,8 @@ async def dispatch(name: str, args: Dict[str, Any], bus: EventBus) -> Dict[str, 
         return res
 
     if name == "play_sequence":
+        if not _servo_motion_enabled():
+            return dict(_SERVO_BLOCKED, name=str(args.get("name", "")).strip())
         seq_name = str(args.get("name", "")).strip()
         # 倍速（时间缩放）：与 pos --time-scale 同义，>1 更慢。服务端先把每帧 dt_ms
         # 算好，板子只按最终 dt 执行（"服务器算好之后再传过去"）。默认 1.0 原速。

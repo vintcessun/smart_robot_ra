@@ -120,6 +120,17 @@ class Config:
     #: 自己就发不出去 77% 的帧，而下行的音频包挤不进来，表现是"放音一卡一卡"。
     mr_video_divider: int = field(default_factory=lambda: _env_int("MR_VIDEO_DIVIDER", 5))
     mr_control_port: int = field(default_factory=lambda: _env_int("MR_CONTROL_PORT", 2233))
+    #: **舵机动作总闸**。关掉之后 set_joint_angle / play_sequence 两个工具直接拒绝，
+    #: 一个字节都不往控制口发 —— 不是靠板子那边不动，是根本不发。
+    #:
+    #: 为什么要有这么一道：这台机器人有十个 LX-16A 关节，摆姿势的力矩足以夹到手，
+    #: 而模型是**听声音**触发的 —— 屋里随口一句"抬手"就可能让它动起来。调试、
+    #: 布线、有人靠近的时候必须能一键掐死这条路，而且要掐在上位机、不依赖板子的
+    #: 状态（板子那边只要总线有电就会执行）。
+    #:
+    #: 默认 true，既有部署行为不变；要关就在 .env 里写 SERVO_MOTION_ENABLED=false。
+    #: **只挡动作，不挡读取** —— CMD_SERVO_READ 是纯查询，不会让关节动。
+    servo_motion_enabled: bool = field(default_factory=lambda: _env_bool("SERVO_MOTION_ENABLED", True))
     mr_sidecar_enabled: bool = field(default_factory=lambda: _env_bool("MR_SIDECAR_ENABLED", True))
     #: 下行放音。默认关：当前只把摄像头和麦克风接进真实流程，放音先留薄层。
     #: 打开后模型的回复会走控制口 Play 发到机器人板的 ES8311 喇叭。

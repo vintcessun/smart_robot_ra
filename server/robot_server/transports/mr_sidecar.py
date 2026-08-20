@@ -104,24 +104,53 @@ class MrSidecar:
             else "A/V 板 USB 麦克风",
         )
         self._robot_video = _Stats(bus, "sidecar.robot_video", "机器人板视频")
+        #: 绑在控制口上的那个 transport。下行也从它出去，见 send_control()。
+        self._control: asyncio.DatagramTransport | None = None
+
+    def send_control(self, data: bytes, addr) -> bool:
+        """从**控制口那个 socket**把一条下行命令发出去。
+
+        为什么不能随便找个 socket 发：板子挂在一台做 NAT 的无线转接器后面
+        （LW-IP303，给板子发的是 192.168.8.161，对外是 10.142.195.54）。这类
+        NAT 是"地址+端口受限"的 —— 只有**从板子发出去的那个目标地址:端口**回来
+        的包才会被转进内网。板子的 PONG 是从 :2233 发到上位机 :2233 的，所以
+        上位机也必须从 :2233 发回去；用临时源端口发的包会被 NAT 直接丢掉。
+
+        实测（2026-08-21）：同样一条 CMD_GAME，从临时端口发 5 条，板子的
+        `ip_rx` 纹丝不动、RTT 里一行 `MR ctrl: GAME` 都没有；从 :2233 发就正常。
+        在那之前服务端的每一条下行都是这么悄悄丢掉的 —— 日志里 `sent: True`
+        （本机 sendto 成功），板子那边一个字节都没收到。
+
+        返回有没有真的发出去。控制口没监听成功时返回 False，调用方退回原来的
+        临时 socket（直连、桥接那些拓扑下它是好使的）。
+        """
+        transport = self._control
+        if transport is None:
+            return False
+        try:
+            transport.sendto(data, addr)
+            return True
+        except (OSError, RuntimeError):
+            return False
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
         host = self._cfg.mr_bind_host
 
-        async def listen(port: int, handler) -> None:
+        async def listen(port: int, handler):
             try:
                 transport, _ = await loop.create_datagram_endpoint(
                     lambda: _Listener(handler), local_addr=(host, port)
                 )
             except OSError as exc:
                 self._bus.log("warn", "sidecar", f"udp/{port} 监听失败：{exc}")
-                return
+                return None
             self._transports.append(transport)
+            return transport
 
         await listen(self._cfg.bypass_mic_port, self._on_bypass_mic)
         await listen(self._cfg.mr_robot_video_port, self._on_robot_video)
-        await listen(self._cfg.mr_control_port, self._on_control)
+        self._control = await listen(self._cfg.mr_control_port, self._on_control)
 
         self._bus.log(
             "info", "sidecar",

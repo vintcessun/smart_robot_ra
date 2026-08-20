@@ -36,6 +36,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import struct
 import time
@@ -45,6 +46,9 @@ from .. import boards
 from ..bus import EventBus
 from ..config import Config
 from . import mr_protocol as mr
+
+#: 保活间隔，秒。见 MrRobotConnection._keepalive_loop。
+_PING_INTERVAL_S = 1.0
 
 # 每片 Play 的 PCM 字节数：MAX_PAYLOAD 去掉命令字后，向下取整到 20 ms(640B) 的整数倍
 _PLAY_CHUNK = ((mr.MAX_PAYLOAD - 1) // 640) * 640  # 1280
@@ -74,6 +78,11 @@ class MrRobotConnection:
         self._bus = bus
         self._transport: Optional[asyncio.DatagramTransport] = None
         self._tx_sock: Optional[socket.socket] = None
+        #: 保活任务，见 _keepalive_loop。
+        self._keepalive: Optional[asyncio.Task] = None
+        #: 下行首选出口：绑在控制口(2233)上的那个 socket。由 app.py 从
+        #: MrSidecar 接过来，见 use_control_sender()。
+        self._control_send = None
         self.rx_queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=256)
         self._rx_bytes = 0
         self._tx_bytes = 0
@@ -94,6 +103,34 @@ class MrRobotConnection:
     @property
     def connected(self) -> bool:
         return (time.monotonic() - self._last_rx) < self._ALIVE_TIMEOUT_S
+
+    async def _keepalive_loop(self) -> None:
+        """每 1 秒给机器人板发一个 CMD_PING。
+
+        **这是固件明写的契约，不是可选的优化。** 板子在"最近听到过上位机"之前
+        一个视频包都不发（firmware/src/mr_transport.c 的 `pc_listening`，静默窗口
+        `MR_CTRL_SILENCE_LIMIT_MS` = 3000 ms）。理由在那边写得很清楚：满速推流是
+        1700 包/秒，对面没进程绑着 8005 的话操作系统会逐包回 ICMP 端口不可达，
+        实测能把中间路由器的 NAT 映射冲掉，之后视频永久不通、只能复位板子。
+
+        契约的板子那一半一直是对的，**上位机这一半从来没实现过** —— 全仓搜
+        `CMD_PING` 只有协议常量定义那一处。表现是服务端起来之后
+        「camera: 3s 没有新画面（A/V 板断流？）」一直刷，而板子那边
+        `skipped` 疯涨、`sent` 不动。2026-08-21 第一次真跑服务端时抓到。
+
+        1 秒而不是 2 秒：窗口 3 秒，丢一个包还能补上；一个 13 字节的包每秒一个，
+        代价可以忽略。
+        """
+        while True:
+            try:
+                await asyncio.sleep(_PING_INTERVAL_S)
+                if boards.address(boards.ROLE_ROBOT):
+                    await self._send_to_robot(mr.CMD_PING, b"")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # 保活失败不该把连接拖垮，下一轮再试。
+                pass
 
     async def start(self) -> None:
         loop = asyncio.get_running_loop()
@@ -126,6 +163,8 @@ class MrRobotConnection:
                 "下行为薄层（MR_SPEAKER_ENABLED=false）：模型回复不下发到喇叭，只记账",
             )
         self._bus.status("robot.speaker", self._cfg.mr_speaker_enabled)
+
+        self._keepalive = asyncio.create_task(self._keepalive_loop())
 
     def _on_mic(self, data: bytes, addr) -> None:
         parsed = mr.unpack(data)
@@ -212,6 +251,23 @@ class MrRobotConnection:
         """让机器人板换表情。`index` 是 faces.json 里的下标。"""
         return await self._send_to_robot(mr.CMD_FACE, bytes([index & 0xFF]))
 
+    @staticmethod
+    def _motion_allowed() -> bool:
+        """舵机动作总闸，见 config.py 的 servo_motion_enabled。
+
+        **闸放在这里而不是放在各个调用点**：能让关节动的地方有五处 —— 模型的
+        set_joint_angle / play_sequence、Studio 的关键帧编辑器，还有人脸跟踪里
+        自动转头的那一路（track/session.py，它不用谁开口，摄像头看见人就动）。
+        逐处去挡迟早漏一处，而这是安全开关，漏一处等于没有。这里是所有舵机命令
+        通往控制口的**唯一出口**。
+
+        每次都重读环境变量，不缓存：安全开关改了要立刻生效，不该等重启服务。
+
+        只挡动作，不挡 CMD_SERVO_READ —— 那是纯查询，不会让关节动。
+        """
+        raw = os.environ.get("SERVO_MOTION_ENABLED", "true").strip().lower()
+        return raw not in ("0", "false", "no", "off")
+
     async def send_servo(self, joint: int, units: int, time_ms: int) -> bool:
         """转一个关节。`units` 是 LX-16A 刻度 0..=1000，不是角度。
 
@@ -219,6 +275,10 @@ class MrRobotConnection:
         `src/link.rs`，那个口在这块板上从来不存在。以前 `set_joint_angle` 发到那里，
         没配就当纯桩直接返回成功 —— 日志写着"已执行"，板子一个字节都没收到。
         """
+        if not self._motion_allowed():
+            self._bus.log("warn", "robot",
+                          f"舵机动作被总闸挡住（SERVO_MOTION_ENABLED=false）：关节 {joint}")
+            return False
         payload = struct.pack("<BHH", joint & 0xFF, units & 0xFFFF, time_ms & 0xFFFF)
         return await self._send_to_robot(mr.CMD_SERVO, payload)
 
@@ -229,6 +289,10 @@ class MrRobotConnection:
         （17 个，见 mtw 的 `config/robot.mtw.yaml`），按下标推会把位置发给完全不相干
         的关节，而且板子和上位机都不会报错。
         """
+        if not self._motion_allowed():
+            self._bus.log("warn", "robot",
+                          f"舵机整帧被总闸挡住（SERVO_MOTION_ENABLED=false）：{len(ids)} 个关节")
+            return False
         if len(ids) != len(units) or not ids or len(ids) > mr.MAX_JOINTS:
             return False
         payload = struct.pack("<HB", time_ms & 0xFFFF, len(ids))
@@ -295,24 +359,47 @@ class MrRobotConnection:
         """把一条控制命令发给**机器人板**。返回有没有真的发出去。"""
         return await self._send_to(boards.ROLE_ROBOT, command, args)
 
+    def use_control_sender(self, send) -> None:
+        """把"从控制口那个 socket 发出去"的能力接进来（MrSidecar.send_control）。
+
+        没接就退回自己那个临时 socket —— 直连、桥接这些拓扑下它是好使的，
+        只有 NAT 后面才必须从 :2233 发，理由见 MrSidecar.send_control。
+        """
+        self._control_send = send
+
     async def _send_to(self, role: str, command: int, args: bytes) -> bool:
         """把一条控制命令发给某块板。返回有没有真的发出去。"""
-        sock = self._tx_sock
         host = boards.address(role) or (
             self._cfg.mr_speaker_host if role == self._cfg.mr_speaker_board else ""
         )
-        if sock is None or not host:
+        if not host:
             return False
         self._seq = (self._seq + 1) & 0xFFFF
         packet = mr.control(command, args, seq=self._seq, ts_ms=self._uptime_ms())
+        dest = (host, self._cfg.mr_control_port)
+
+        # 首选控制口那个 socket：源端口 = 2233，NAT 后面只有它发得进去。
+        if self._control_send is not None and self._control_send(packet, dest):
+            return True
+
+        sock = self._tx_sock
+        if sock is None:
+            return False
         loop = asyncio.get_running_loop()
         try:
-            await loop.sock_sendto(sock, packet, (host, self._cfg.mr_control_port))
+            await loop.sock_sendto(sock, packet, dest)
             return True
         except (OSError, RuntimeError):
             return False
 
     async def stop(self) -> None:
+        task, self._keepalive = self._keepalive, None
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
         transport, self._transport = self._transport, None
         if transport is not None:
             transport.close()

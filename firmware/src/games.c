@@ -93,20 +93,34 @@ static void ctx_gate(game_ctx_t * p_ctx)
     ctx_settle(p_ctx);
 }
 
-/* 过一次闸；如果闸把屏幕盖过了（说完话回来），造一个**落在屏外**的抬起事件让
+/* 过一次闸，然后看有没有理由**别再等下去了**。有就造一个落在屏外的抬起事件让
  * 调用方立刻返回。
  *
- * 为什么要造一个假事件：每个游戏的循环都是「等一次点击 -> 查 dirty -> 要么重画
- * 要么处理这次点击」。不造的话，等点击那一步会一直挂着，屏幕就停在机器人的脸
- * 上，直到孩子伸手戳一下才恢复 —— 参考工程就是这个毛病，PC 端走查第 19 张图
- * （19-after-speaking.png）一眼看见的：说完话两秒了，屏幕上还是那张脸。
+ * 两个理由：
+ *
+ * 1. 闸把屏幕盖过了（说完话回来），游戏得重画自己。
+ * 2. 上位机叫这块屏去开别的游戏。
+ *
+ * 为什么要造一个假事件：每个游戏的循环都是
+ *
+ *     等一次点击 -> 查 switch_requested -> 查 dirty -> 处理这次点击
+ *
+ * "等一次点击"那一步会一直挂着，后面三步就都到不了。表现分别是：说完话两秒了
+ * 屏幕上还挂着那张脸（PC 走查第 19 张图），以及**上位机叫开游戏没反应，要孩子
+ * 先碰一下屏幕才切**（真板子上抓到的：日志里 `MR ctrl: GAME 2` 收到了，却没有
+ * 对应的 `games: 进入 打地鼠`）。
+ *
+ * 第 2 条以前一直没被发现，是因为打地鼠有计时器、本来就会定期醒来查一次 ——
+ * 走查里"上位机叫回菜单"那条路走的正好是打地鼠，把毛病盖住了。参考工程也一样：
+ * 它的 `tap()` 虽然会被 attention 的信号叫醒，但醒了之后 `continue` 回去接着
+ * 等，并不把控制权还给游戏。
  *
  * 坐标给 (-1, -1)：所有按钮命中判定都是 rect_contains，负坐标谁都不命中，所以
- * 这个假事件在"忘了查 dirty"的路径上也不会误触发任何东西。 */
-static bool gate_repaint_pending(game_ctx_t * p_ctx, int * p_x, int * p_y)
+ * 这个假事件在"忘了查"的路径上也不会误触发任何东西。 */
+static bool wait_should_break(game_ctx_t * p_ctx, int * p_x, int * p_y)
 {
     ctx_gate(p_ctx);
-    if (!p_ctx->dirty)
+    if (!p_ctx->dirty && !attention_game_pending())
     {
         return false;
     }
@@ -131,7 +145,7 @@ input_event_t ctx_event(game_ctx_t * p_ctx, int * p_x, int * p_y)
 {
     for (;;)
     {
-        if (gate_repaint_pending(p_ctx, p_x, p_y))
+        if (wait_should_break(p_ctx, p_x, p_y))
         {
             return INPUT_RELEASE;
         }
@@ -159,7 +173,7 @@ input_event_t ctx_event_until(game_ctx_t * p_ctx, uint32_t deadline_ms, int * p_
 {
     for (;;)
     {
-        if (gate_repaint_pending(p_ctx, p_x, p_y))
+        if (wait_should_break(p_ctx, p_x, p_y))
         {
             return INPUT_RELEASE;
         }

@@ -152,6 +152,12 @@ async def run(cfg: Config | None = None) -> None:
     if cfg.robot_link == "mr" and cfg.mr_sidecar_enabled:
         sidecar = MrSidecar(cfg, bus)
         await sidecar.start()
+        # 下行也从控制口那个 socket 出去（源端口 2233）。板子挂在做 NAT 的无线
+        # 转接器后面时，只有从它发出去的那个地址:端口回来的包才转得进内网 ——
+        # 用临时源端口发的下行会被 NAT 静默丢掉，理由和实测见
+        # MrSidecar.send_control。
+        if hasattr(ctrl_conn, "use_control_sender"):
+            ctrl_conn.use_control_sender(sidecar.send_control)
 
     studio = None
     if cfg.studio_enabled:  # 8082 正式对外功能门户（语音/积木编程、视觉认知、模型微调）
