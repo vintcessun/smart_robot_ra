@@ -448,6 +448,26 @@ uint32_t servo_bus_scan(uint8_t first_id, uint8_t last_id, uint32_t rounds)
               "盯着 BusLinker 的灯看。\r\n",
               (unsigned) first_id, (unsigned) last_id, (unsigned long) rounds);
 
+    /* 先来一段**背靠背连发**，专门给人用眼睛看。
+     *
+     * 为什么要单独一段：下面那个扫描每发一个 6 字节请求（约 520 us）就要等
+     * 20 ms 的回复超时，占空比只有约 1.5%。实测用 J-Link 连采 800 次 P805 的
+     * PIDR，只有 12 次是低电平 —— 数字上完全正确，但串在信号线上的指示灯只有
+     * 1.5% 的时间有电流，肉眼看就是"不亮"。
+     *
+     * 这里发的是 LED 控制包（广播 0xFE）：写命令、没有回复要等，所以一条发完
+     * 立刻发下一条，占空比能到 90% 以上，灯是实打实亮着的。而且它**不产生任何
+     * 机械动作** —— 哪天真接了舵机也只会闪舵机自己的小灯，不会甩关节。 */
+    APP_PRINT("SERVO扫描: 先背靠背连发 %lu 个包（约 %lu 秒，占空比 >90%%），"
+              "这一段灯应该是**持续亮着**的。\r\n",
+              (unsigned long) (rounds * 1000U), (unsigned long) (rounds * 1000U * 70U / 115200U));
+    for (uint32_t i = 0U; i < (rounds * 1000U); i++)
+    {
+        (void) servo_led_ctrl(SERVO_BROADCAST_ID, (0U == (i & 1U)));
+    }
+    APP_PRINT("SERVO扫描: 连发结束 tx=%lu tx_err=%lu；接着逐个 id 扫描。\r\n",
+              (unsigned long) g_servo_tx_packets, (unsigned long) g_servo_tx_errors);
+
     uint32_t found = 0U;
     for (uint32_t r = 0U; r < rounds; r++)
     {

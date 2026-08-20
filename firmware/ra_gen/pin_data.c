@@ -479,12 +479,12 @@ const ioport_pin_cfg_t g_bsp_pin_cfg_data[] = {
     
     {
         .pin = BSP_IO_PORT_08_PIN_05,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 TXD8（SCI8）。EK 模板原为 GLCDC LCD_TCON1（并口屏），本工程屏幕走 SCI4 SPI，用不到。 */
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 TXD8（SCI8）。EK 模板原为 GLCDC LCD_TCON1（并口屏），本工程屏幕走 SCI4 SPI，用不到。 */
     },
     
     {
         .pin = BSP_IO_PORT_08_PIN_06,
-        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_MID | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 RXD8（SCI8）。EK 模板原为 GLCDC LCD_TCON0。 */
+        .pin_cfg = ((uint32_t) IOPORT_CFG_DRIVE_HIGH | (uint32_t) IOPORT_CFG_PERIPHERAL_PIN | (uint32_t) IOPORT_PERIPHERAL_SCI0_2_4_6_8)  /* 舵机总线 RXD8（SCI8）。EK 模板原为 GLCDC LCD_TCON0。 */
     },
     
     {
