@@ -3,8 +3,20 @@
     RobotAudioInput ─▶ CameraProducer ─▶ ObjectDetector ─▶ JpegEncoder ─▶ FrameRateLimiter ─▶ DetectImageSwap ─▶ QwenOmniRealtime ─▶ DownlinkResampler ─▶ RobotAudioOutput
        板子麦克风       注入摄像头(满速抓流)  YOLO框选+矫正   编码(预览fps)     收口到1fps      数字识别页开着时换成矫正靶面   基模(音频+视觉)     24k→16k          板子喇叭
 
-同时并行运行：RobotConnection（TCP 服务端）与 Dashboard（Web 仪表盘）。
+同时并行运行：机器人连接（TCP/MR 服务端）与 Dashboard（Web 仪表盘）。
 这一层只做接线；每个盒子的实现都在各自文件里，可整文件替换。
+
+# 两条链路，不是一条
+
+音频和控制**可以走在不同的传输上**（见 `Config.audio_link`）：
+
+    audio_conn  音频板 (ESP32-S3 + ES8311 + 板上 AEC)  TCP :9100 裸 PCM 全双工
+    ctrl_conn   瑞萨 (屏幕/舵机/摄像头转发)             MR v1 / UDP
+
+`AUDIO_LINK` 留空时两者是**同一个对象**，行为和以前完全一样。分开时只有音频那
+两个处理器用 `audio_conn`，下行命令 (`boards.set_downlink`)、游戏暂停和摄像头
+仍走 `ctrl_conn` —— 也就是说 `MrRobotConnection.send()`（MR 的放音）在分开的
+拓扑下根本不会被调用，不存在两条路同时下发的可能。
 """
 
 from __future__ import annotations
@@ -42,9 +54,13 @@ from .transports.robot_tcp import RobotAudioInput, RobotAudioOutput, RobotConnec
 from .web.dashboard import Dashboard
 
 
-def _make_connection(cfg: Config, bus: EventBus):
-    """选传输。两种实现接口相同，`RobotAudioInput/Output` 不用区分。"""
-    if cfg.robot_link == "mr":
+def _make_link(kind: str, cfg: Config, bus: EventBus):
+    """按传输名建一条链路。两种实现接口相同，上层不用区分。
+
+    `kind` 显式传进来（而不是从 `cfg` 里猜），因为现在同一次运行可能要建两条：
+    一条给音频、一条给控制。
+    """
+    if kind == "mr":
         return MrRobotConnection(cfg, bus)
     return RobotConnection(cfg, bus)
 
@@ -56,15 +72,24 @@ def _make_camera(cfg: Config, bus: EventBus):
     return IpCameraSource(cfg, bus)      # 老路径：OpenCV 去拉 RTSP/HTTP-MJPEG
 
 
-def build_pipeline(cfg: Config, bus: EventBus, conn, frames=None,
+def build_pipeline(cfg: Config, bus: EventBus, audio_conn, frames=None,
                    persona=None, detect=None, track=None, deploy=None) -> Pipeline:
-    stages = [RobotAudioInput(conn, cfg, bus)]
+    """接流水线。第三个参数是**音频**那条链路（不是控制那条）。
+
+    仍是位置参数，`smoke_test.py` / `integration_test.py` 原样调用不受影响。
+    """
+    stages = [RobotAudioInput(audio_conn, cfg, bus)]
 
     # 唯一音频前处理：成熟 WebRTC APM。没有内置滤波器、门限或闭麦回退。
     webrtc_apm = WebRTCAudioProcessor(cfg, bus) if cfg.aec_enabled else None
     if webrtc_apm is not None:
         stages.append(webrtc_apm)
         bus.log("info", "aec", "WebRTC APM 回声消除已启用（保留全双工 barge-in）")
+        if cfg.audio_board_has_aec:
+            # 不强制改成 false —— 这个工程的风格是"配反了不报错，启动时打一行"。
+            bus.log("warn", "aec",
+                    "上行已经是板上 ESP-SR AEC 消过的干净信号，上位机再做第二遍 APM "
+                    "会把残留回声当成近端语音去自适应，通常更差。建议 AEC_ENABLED=false。")
 
     if cfg.camera_enabled:
         camera = _make_camera(cfg, bus)  # 满速排空取流，按 preview_fps 产出最新帧
@@ -92,7 +117,7 @@ def build_pipeline(cfg: Config, bus: EventBus, conn, frames=None,
     stages += [
         QwenOmniRealtime(cfg, bus, persona=persona),
         DownlinkResampler(in_rate=cfg.qwen_output_sample_rate, out_rate=cfg.board_sample_rate),
-        RobotAudioOutput(conn, render_processor=webrtc_apm),
+        RobotAudioOutput(audio_conn, render_processor=webrtc_apm),
     ]
     return Pipeline(stages)
 
@@ -115,7 +140,9 @@ async def run(cfg: Config | None = None) -> None:
     if cfg.teach_enabled:
         teach.attach(bus)
 
-    conn = _make_connection(cfg, bus)
+    # 控制/视频那条；音频那条可能是同一个对象（`AUDIO_LINK` 留空时）。
+    ctrl_conn = _make_link(cfg.robot_link, cfg, bus)
+    audio_conn = _make_link(cfg.audio_transport, cfg, bus) if cfg.split_audio else ctrl_conn
     dashboard = Dashboard(cfg, bus, frames=frames)  # 8081 内部后端日志（不动）
     await dashboard.start()
 
@@ -137,41 +164,62 @@ async def run(cfg: Config | None = None) -> None:
         parent = ParentPortal(cfg, bus, persona)
         await parent.start()
 
-    await conn.start()
+    await ctrl_conn.start()
+    if audio_conn is not ctrl_conn:
+        await audio_conn.start()
 
     bus.log("info", "app", "具身智能后端启动")
     # 模式一行摊开：三项配错一项就是"能说不能打断"或者"打断了但听的是另一只麦"，
     # 而这三项分散在三个地方。启动时打一行，对不上一眼就看得出来。
-    bus.log(
-        "info", "app",
-        ("全双工" if cfg.full_duplex else "半双工")
-        + f"（ROBOT_MODE={cfg.robot_mode}）："
-        + ("可以打断" if cfg.allow_interruptions else "说话时不接受打断")
-        + "，麦克风 = "
-        + ("机器人板 ES8311" if cfg.mic_from_robot else "A/V 板 USB")
-        + f" udp/{cfg.mic_port}"
-        + "，喇叭 = "
-        + (
-            ("机器人板 ES8311" if cfg.mr_speaker_board == boards.ROLE_ROBOT else "A/V 板 USB")
-            if cfg.mr_speaker_enabled
-            else "关（模型语音只在电脑上放）"
-        ),
-    )
+    if cfg.split_audio:
+        # 专用音频板：收和放是同一块板、同一个 socket，没有"哪只麦/哪个喇叭"可选。
+        bus.log(
+            "info", "app",
+            ("全双工" if cfg.full_duplex else "半双工")
+            + f"（ROBOT_MODE={cfg.robot_mode}）："
+            + ("可以打断" if cfg.allow_interruptions else "说话时不接受打断")
+            + f"，音频 = 专用音频板 ES8311 收发同源 tcp/{cfg.robot_port}（板上 AEC）"
+            + f"，控制/视频 = {cfg.robot_link}",
+        )
+        if cfg.mr_speaker_enabled:
+            bus.log("info", "app",
+                    "MR_SPEAKER_ENABLED 在这个拓扑下不生效：放音走音频板那条 TCP，"
+                    "MR 那条只剩薄层旁路。")
+    else:
+        bus.log(
+            "info", "app",
+            ("全双工" if cfg.full_duplex else "半双工")
+            + f"（ROBOT_MODE={cfg.robot_mode}）："
+            + ("可以打断" if cfg.allow_interruptions else "说话时不接受打断")
+            + "，麦克风 = "
+            + ("机器人板 ES8311" if cfg.mic_from_robot else "A/V 板 USB")
+            + f" udp/{cfg.mic_port}"
+            + "，喇叭 = "
+            + (
+                ("机器人板 ES8311" if cfg.mr_speaker_board == boards.ROLE_ROBOT else "A/V 板 USB")
+                if cfg.mr_speaker_enabled
+                else "关（模型语音只在电脑上放）"
+            ),
+        )
     bus.status("mode.duplex", "full" if cfg.full_duplex else "half")
-    if cfg.full_duplex != cfg.mic_from_robot:
-        # 打断靠的是板上 AEC，而 AEC 只在机器人板那颗麦上。两者不一致时要么白开了
-        # 打断（A/V 板没有 AEC，会自问自答），要么白关了（机器人板有 AEC 却不许打断）。
+    # 能不能打断，取决于**收放同源 + 那块板自己做 AEC**。下面两条都是在问这件事，
+    # 只是专用音频板的拓扑天然满足它，而 MR 那个拓扑要靠两个开关配对。
+    if cfg.full_duplex and not cfg.audio_board_has_aec:
         bus.log("warn", "app",
-                "模式和麦克风源对不上：能不能打断取决于板上 AEC，而 AEC 只在机器人板那颗麦上。"
+                "开了全双工，但这条音频路上没有板上 AEC：机器人会听见自己、把自己打断。"
                 "确认 MR_MIC_SOURCE 是不是被手动写死了。")
-    if cfg.mr_speaker_enabled and cfg.mr_speaker_board != cfg.mic_board:
+    if cfg.audio_board_has_aec and not cfg.full_duplex:
+        bus.log("warn", "app",
+                "这条音频路有板上 AEC 却跑在半双工：白白放弃了打断能力。"
+                "ROBOT_MODE=full 就能开。")
+    if not cfg.split_audio and cfg.mr_speaker_enabled and cfg.mr_speaker_board != cfg.mic_board:
         # 收和放必须同一块板：全双工靠那块板自己的 AEC，半双工靠"放的时候不听"，
         # 两个机制都要求收放同源。跨板 = 放的是这块、听的是那块，两个机制都不成立。
         bus.log("warn", "app",
                 f"喇叭在{boards.label(cfg.mr_speaker_board)}、麦克风在"
                 f"{boards.label(cfg.mic_board)}：收放不在同一块板上，回声消不掉。"
                 "确认 MR_SPEAKER_BOARD / MR_MIC_SOURCE 是不是被手动写死了。")
-    pipeline = build_pipeline(cfg, bus, conn, frames=frames, persona=persona,
+    pipeline = build_pipeline(cfg, bus, audio_conn, frames=frames, persona=persona,
                               detect=detect, track=track, deploy=deploy)
     # cancel_on_idle_timeout=False：常驻服务，长时间无人说话是常态；
     # pipecat 默认 5 分钟"无活动帧"会自杀（我们的自定义帧不算活动，实测踩坑）
@@ -181,10 +229,10 @@ async def run(cfg: Config | None = None) -> None:
                         params=PipelineParams(allow_interruptions=cfg.allow_interruptions),
                         cancel_on_idle_timeout=False)
     # 让模型的工具调用（set_face）也能把命令发到机器人板。见 boards.py。
-    boards.set_downlink(conn)
+    boards.set_downlink(ctrl_conn)
 
     # 模型一开口就让板子暂停屏幕上的小游戏，说完再恢复。见 game_pause.py。
-    pause_watch = asyncio.create_task(game_pause.watch(bus, conn))
+    pause_watch = asyncio.create_task(game_pause.watch(bus, ctrl_conn))
     # 演示流程记「这一段讲完了没有」——「继续」要据此决定接着讲还是进下一段。见 demo.py。
     demo_watch = asyncio.create_task(demo.watch(bus))
 
@@ -203,7 +251,9 @@ async def run(cfg: Config | None = None) -> None:
             except asyncio.CancelledError:
                 pass
         await teach.detach()
-        await conn.stop()
+        if audio_conn is not ctrl_conn:
+            await audio_conn.stop()
+        await ctrl_conn.stop()
         if sidecar is not None:
             await sidecar.stop()
         if parent is not None:

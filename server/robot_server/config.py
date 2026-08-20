@@ -58,6 +58,23 @@ class Config:
     # "mr"  = smart_robot 的两块板（默认）
     # "tcp" = 老的 min_server 线协议，留着是为了还能对旧固件跑
     robot_link: str = field(default_factory=lambda: _env("ROBOT_LINK", "mr"))
+
+    # ── 音频传输：可以和控制/视频那条路分开走 ──
+    #
+    # 以前音频和控制共用一条链路，`ROBOT_LINK` 一个开关管两件事。现在音频有了
+    # **专用的音频板**（ESP32-S3 + ES8311 + 板上 ESP-SR AEC，说的是 min_server
+    # 线协议：板子做 TCP 客户端连 `ROBOT_PORT`，16k/16bit/mono 裸 PCM 单 socket
+    # 全双工），而屏幕、舵机、摄像头这些仍由瑞萨那条 MR/UDP 链路转发。两件事
+    # 不再是同一块板，所以不能再是同一个开关。
+    #
+    #   ""（默认）—— 跟着 `ROBOT_LINK` 走。行为和以前**完全一样**。
+    #   "tcp"     —— 音频走专用音频板（TCP `ROBOT_PORT`），控制/视频仍按
+    #                `ROBOT_LINK` 走。
+    #   "mr"      —— 音频也走 MR（两块板的老拓扑）。
+    #
+    # 分开之后 MR 那条链路上的音频（`MR_MIC_SOURCE` / `MR_SPEAKER_ENABLED`）就
+    # 只剩薄层旁路：还收、仪表盘上还看得见，但不进流水线、也不下发。
+    audio_link: str = field(default_factory=lambda: _env("AUDIO_LINK", "").strip().lower())
     mr_bind_host: str = field(default_factory=lambda: _env("MR_BIND_HOST", "0.0.0.0"))
     #: 视频始终来自 A/V 板的 USB 摄像头（机器人板没有摄像头）
     mr_video_port: int = field(default_factory=lambda: _env_int("MR_VIDEO_PORT", 8005))
@@ -339,6 +356,28 @@ class Config:
             # 喇叭跟麦克风在同一块板上：AEC（全双工，机器人板）或者"放的时候不听"
             # （半双工，A/V 板）都要求收放同源，收在这块、放在那块两个机制都不成立。
             self.mr_speaker_board = "robot" if self.full_duplex else "av"
+
+    @property
+    def audio_transport(self) -> str:
+        """音频实际走哪条传输（`audio_link` 留空就跟 `robot_link`）。"""
+        return self.audio_link or self.robot_link
+
+    @property
+    def split_audio(self) -> bool:
+        """音频和控制走在不同传输上，也就是「音频板 + 瑞萨」这个拓扑。"""
+        return self.audio_transport != self.robot_link
+
+    @property
+    def audio_board_has_aec(self) -> bool:
+        """收放同源、且那块板自己做回声消除。
+
+        这是「敢不敢让麦克风在喇叭响的时候一直开着」的唯一依据。专用音频板天然
+        成立：收和放都在它身上，参考信号取自它实际写进 I2S TX DMA 的字节。走 MR
+        时则要求进模型的那只麦是机器人板的 ES8311（`MR_MIC_SOURCE=robot`）。
+        """
+        if self.audio_transport == "tcp":
+            return True
+        return self.mic_from_robot
 
     @property
     def full_duplex(self) -> bool:
