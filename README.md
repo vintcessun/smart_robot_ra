@@ -158,12 +158,43 @@ python tools\run_ui_sim.py --screens   # 只出图 -> sim\out\*.png
 12，会把 USBX(14)、舵机(16)、视频发送(18) 全饿死。它抓到过一个真的，见
 `docs/concurrency-audit.md` §2.4。
 
+## 板子挂在 NAT 后面时的两条硬约束
+
+当前拓扑里板子走一台 LW-IP303 无线转接器，而**它是 NAT 不是桥接**：板子拿到的是
+`192.168.8.161`，从 PC 看过去是 `10.142.195.54`。这带来两条不能省的约束，两条都
+已经固化进 `robot-server` 的启动流程，也各有一个自检钉着：
+
+1. **上位机必须持续发 `CMD_PING`**（1 秒一个）。板子在"最近听到过上位机"之前一个
+   视频包都不发（`firmware/src/mr_transport.c` 的 `pc_listening`，静默窗口 3 秒）——
+   那是为了不对着没人监听的端口狂发把 NAT 映射冲掉。
+   钉在 `server/mr_keepalive_smoke.py`。
+
+2. **下行必须从 `:2233` 发出去**，不能用临时源端口。NAT 是地址+端口受限的，只有
+   从板子发出去的那个「目标地址:端口」回来的包才转得进内网。用临时端口发的下行
+   会被**静默丢掉** —— 本机 `sendto` 成功、日志写 `sent: True`、板子一个字节都没
+   收到。启动流程里那一步是 `app._bind_downlink_source_port()`，钉不上会打一条
+   warn。钉在 `server/mr_nat_downlink_smoke.py`（直接看收到那个包的源端口）。
+
+直连或桥接的拓扑下这两条都不是必需的，但留着没坏处。
+
+## 视频不通先看哪两个数
+
+板子的 RTT 里：
+
+    NETX  ... ip_rx=N ...            <- 板子收到过多少 IP 包
+    UVC-HS MJPEG: 778 KB/s, 33 fps   <- 摄像头本身
+
+`ip_rx` 不涨 = **板子一个包都没收到**，别怀疑上位机，先查网线/转接器；这时候
+`UVC-HS` 那行照样正常，因为摄像头和网络没关系。两个数一起看，一眼分得开
+"摄像头坏了" / "链路断了" / "上位机没发保活"。
+
 ## 已知偏差和限制
 
 | 事项 | 说明 |
 |---|---|
 | **采样率 15.944 kHz 不是 16 kHz**（−0.35%） | GPTCLK 300 MHz ÷49 = 6.1224 MHz MCLK，SSIE ÷12 = 510.2 kHz BCLK，÷32 = LRCK。÷49 已是最优整数解（÷48 → +1.7%，÷50 → −2.3%），而且改时钟树会让已验证的 codec 系数（REG02=0x48）失效 |
-| **音频这一版没编进来** | `AUDIO_SERVICE_ENABLE 0`。ES8311 的代码都在，按用户要求先不加 |
+| **音频不在这块板上** | 音频走**专用 ESP32-S3 音频板**（TCP:9100，`AUDIO_LINK=tcp`）。瑞萨这块板的 `AUDIO_SERVICE_ENABLE 0`，ES8311 代码留着没编 |
+| **舵机动作有总闸** | `.env` 的 `SERVO_MOTION_ENABLED=false` 时一个动作命令都不发。闸在 `MrRobotConnection.send_servo/send_servo_frame`，模型的两个工具、Studio 关键帧、人脸跟踪自动转头全被一起挡住。**只挡动作不挡读位置** |
 | **表情不再一直挂在屏上** | 屏幕现在是小游戏，表情只在模型说话时（`CMD_SPEAKING 1`）整屏出现。手工验证表情要 `python tools\set_face.py 19 --speaking` |
 | **摄像头固定 320×240 MJPEG** | 基座工程如此。要改分辨率得同时动 `ra_usbx_host_uvc_camera_entry.c` 的 `PIC_WIDTH/HEIGHT` 并重新评估 SRAM |
 | **本机没装 Renesas Flash Programmer** | 烧录走 Keil 自带的 `JLink.exe`（它的 JLinkARM.dll 里有 R7KA8P1）。要用 RFP 的话参考工程验证过的命令在计划文档里 |
