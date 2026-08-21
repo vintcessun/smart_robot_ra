@@ -12,6 +12,7 @@ server/data/
 server/dist/
 server/vision/weights/
 .env
+.env.bak
 
 # e2 studio 无界面构建用的临时工作区
 .e2ws*/
